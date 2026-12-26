@@ -1,13 +1,37 @@
+import { useState } from 'react';
 import { Clock, MessageCircle, RefreshCw, LogOut, ShieldAlert, ArrowLeft } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import { BillioLogo } from '@/components/BillioLogo';
 import { useAuth } from '@/context/AuthContext';
 import { WHATSAPP_NUMBER } from '@/types/billio';
 
-export function WaitingRoomPage() {
+interface WaitingRoomPageProps {
+  onEditProfile?: () => void;
+}
+
+export function WaitingRoomPage({ onEditProfile }: WaitingRoomPageProps) {
   const { profile, refreshProfile, signOut } = useAuth();
-  const navigate = useNavigate();
+  const [checking, setChecking] = useState(false);
+  const [statusNote, setStatusNote] = useState<{ text: string; tone: 'neutral' | 'ok' | 'error' } | null>(null);
   const isBlocked = profile?.status === 'blocked';
+
+  const handleCheckStatus = async () => {
+    setChecking(true);
+    setStatusNote(null);
+    const { profile: latest, error } = await refreshProfile();
+    setChecking(false);
+
+    if (error) {
+      setStatusNote({ text: `Could not check status: ${error}`, tone: 'error' });
+    } else if (latest?.role === 'admin') {
+      setStatusNote({ text: 'Admin role detected! Redirecting...', tone: 'ok' });
+    } else if (latest?.status === 'approved') {
+      setStatusNote({ text: 'Approved! Opening Billio...', tone: 'ok' });
+    } else if (latest?.status === 'blocked') {
+      setStatusNote({ text: 'Your account is currently blocked.', tone: 'error' });
+    } else {
+      setStatusNote({ text: 'Still pending approval. Please check again shortly.', tone: 'neutral' });
+    }
+  };
 
   const message = encodeURIComponent(
     `Hi! I just signed up on Billio.\nName: ${profile?.full_name || '-'}\nShop: ${profile?.shop_name || '-'}\nZone: ${profile?.zone || '-'}\nPlease approve my account.`
@@ -19,14 +43,16 @@ export function WaitingRoomPage() {
   return (
     <div className="obsidian-canvas transition-dissolve flex min-h-screen flex-col justify-between text-white">
       <div className="px-5 pt-4 safe-top">
-        <button
-          type="button"
-          onClick={() => navigate('/')}
-          className="frosted-btn inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white"
-        >
-          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-          Back to Profile
-        </button>
+        {onEditProfile && (
+          <button
+            type="button"
+            onClick={onEditProfile}
+            className="frosted-btn inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white"
+          >
+            <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            Edit Shop Details
+          </button>
+        )}
       </div>
       <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
         <BillioLogo size={68} className="mb-6" />
@@ -86,11 +112,12 @@ export function WaitingRoomPage() {
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              onClick={() => refreshProfile()}
-              className="flex items-center justify-center gap-2 rounded-2xl bg-[#F4F4F5] px-4 py-3 text-xs font-medium text-[#111111] hover:bg-zinc-200"
+              disabled={checking}
+              onClick={handleCheckStatus}
+              className="flex items-center justify-center gap-2 rounded-2xl bg-[#F4F4F5] px-4 py-3 text-xs font-medium text-[#111111] hover:bg-zinc-200 disabled:opacity-60"
             >
-              <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.5} />
-              Check Status
+              <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} strokeWidth={1.5} />
+              {checking ? 'Checking...' : 'Check Status'}
             </button>
             <button
               type="button"
@@ -101,6 +128,19 @@ export function WaitingRoomPage() {
               Sign Out
             </button>
           </div>
+          {statusNote && (
+            <p
+              className={`rounded-xl px-3 py-2 text-center text-xs font-medium ${
+                statusNote.tone === 'ok'
+                  ? 'bg-[#22C55E]/15 text-[#15803D]'
+                  : statusNote.tone === 'error'
+                    ? 'bg-[#EF4444]/10 text-[#DC2626]'
+                    : 'bg-[#F4F4F5] text-zinc-600'
+              }`}
+            >
+              {statusNote.text}
+            </p>
+          )}
         </div>
       </div>
     </div>

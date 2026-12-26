@@ -111,7 +111,8 @@ as $$
   );
 $$;
 
--- Prevent non-admin users from escalating role or status on profile update
+-- Prevent non-admin authenticated users from escalating role or status on profile update.
+-- Allows Supabase SQL Editor / service_role (where auth.uid() is null) to manage roles.
 create or replace function public.protect_profile_privileges()
 returns trigger
 language plpgsql
@@ -119,7 +120,7 @@ security definer
 set search_path = public
 as $$
 begin
-  if not public.is_admin() then
+  if auth.uid() is not null and not public.is_admin() then
     new.role := old.role;
     new.status := old.status;
     new.email := old.email;

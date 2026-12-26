@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
@@ -22,11 +23,39 @@ function LoadingScreen() {
   );
 }
 
+function ProfileErrorScreen({ message }: { message: string }) {
+  const { refreshProfile, signOut } = useAuth();
+  return (
+    <div className="obsidian-canvas flex min-h-screen flex-col items-center justify-center px-6 text-center text-white">
+      <h1 className="text-lg font-semibold">Profile Load Error</h1>
+      <p className="mt-2 max-w-xs text-xs text-zinc-300">{message}</p>
+      <div className="mt-5 flex gap-2.5">
+        <button
+          type="button"
+          onClick={() => refreshProfile()}
+          className="rounded-full bg-white px-5 py-2.5 text-xs font-semibold text-[#09090B]"
+        >
+          Retry
+        </button>
+        <button
+          type="button"
+          onClick={() => signOut()}
+          className="frosted-btn rounded-full px-5 py-2.5 text-xs font-medium text-white"
+        >
+          Sign Out
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function RootGate() {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, profileError, loading } = useAuth();
+  const [editingShop, setEditingShop] = useState(false);
 
   if (loading) return <LoadingScreen />;
   if (!user) return <AuthPage />;
+  if (profileError) return <ProfileErrorScreen message={profileError} />;
   if (!profile) return <LoadingScreen />;
 
   if (profile.role === 'admin') {
@@ -34,11 +63,11 @@ function RootGate() {
   }
 
   // Buyer flow: onboarding -> waiting room -> buyer feed
-  if (!profile.shop_name || !profile.zone) {
+  if (editingShop || !profile.shop_name || !profile.zone) {
     return <OnboardingPage />;
   }
   if (profile.status !== 'approved') {
-    return <WaitingRoomPage />;
+    return <WaitingRoomPage onEditProfile={() => setEditingShop(true)} />;
   }
   return <Navigate to="/buyer" replace />;
 }

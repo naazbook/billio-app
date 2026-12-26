@@ -7,9 +7,10 @@ interface AuthContextValue {
   session: Session | null;
   user: User | null;
   profile: Profile | null;
+  profileError: string | null;
   loading: boolean;
   configured: boolean;
-  refreshProfile: () => Promise<void>;
+  refreshProfile: () => Promise<{ profile: Profile | null; error: string | null }>;
   signInWithGoogle: () => Promise<{ error: string | null }>;
   signInWithEmail: (email: string, password: string) => Promise<{ error: string | null }>;
   signUpWithEmail: (email: string, password: string, fullName: string) => Promise<{ error: string | null }>;
@@ -22,25 +23,38 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const fetchProfile = useCallback(async (userId: string) => {
+  const fetchProfile = useCallback(async (userId: string): Promise<{ profile: Profile | null; error: string | null }> => {
     const { data, error } = await supabase
       .from('profiles')
       .select('*')
       .eq('id', userId)
       .maybeSingle();
 
-    if (!error && data) {
-      setProfile(data as Profile);
-    } else {
+    if (error) {
+      setProfileError(error.message);
       setProfile(null);
+      return { profile: null, error: error.message };
     }
+    if (data) {
+      setProfileError(null);
+      const p = data as Profile;
+      setProfile(p);
+      return { profile: p, error: null };
+    }
+    const msg = 'No profile row found for this user. Ensure handle_new_user trigger is installed in Supabase.';
+    setProfileError(msg);
+    setProfile(null);
+    return { profile: null, error: msg };
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    if (!session?.user?.id || !isSupabaseConfigured) return;
-    await fetchProfile(session.user.id);
+    if (!session?.user?.id || !isSupabaseConfigured) {
+      return { profile: null, error: 'Not signed in.' };
+    }
+    return await fetchProfile(session.user.id);
   }, [session?.user?.id, fetchProfile]);
 
   useEffect(() => {
@@ -140,6 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         session,
         user: session?.user ?? null,
         profile,
+        profileError,
         loading,
         configured: isSupabaseConfigured,
         refreshProfile,

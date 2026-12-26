@@ -27,19 +27,13 @@ export async function requireAdmin(req: Request) {
     throw { status: 401, message: 'Missing authorization bearer token' };
   }
   const token = authHeader.slice(7);
-  const url = Deno.env.get('SUPABASE_URL')!;
-  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
-  const userClient = createClient(url, anonKey, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const adminClient = getAdminClient();
 
-  const { data: userData, error: userError } = await userClient.auth.getUser();
+  const { data: userData, error: userError } = await adminClient.auth.getUser(token);
   if (userError || !userData.user) {
-    throw { status: 401, message: 'Invalid or expired JWT' };
+    throw { status: 401, message: `Invalid or expired JWT: ${userError?.message ?? 'no user'}` };
   }
 
-  const adminClient = getAdminClient();
   const { data: profile, error: profileError } = await adminClient
     .from('profiles')
     .select('id, role, status')

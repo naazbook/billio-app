@@ -5,6 +5,22 @@ import { captureReceiptImage } from '@/hooks/useMedia';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type { OcrResult, Profile } from '@/types/billio';
 
+async function extractFunctionError(err: unknown): Promise<string> {
+  if (err && typeof err === 'object' && 'context' in err) {
+    const ctx = (err as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+      try {
+        const body = (await ctx.clone().json()) as { error?: string; message?: string };
+        if (body.error) return body.error;
+        if (body.message) return body.message;
+      } catch {
+        // fall through
+      }
+    }
+  }
+  return err instanceof Error ? err.message : 'Edge Function request failed.';
+}
+
 export function AdminScanPage() {
   const navigate = useNavigate();
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -70,12 +86,17 @@ export function AdminScanPage() {
       setImagePath(path);
 
       setBusyStep('ocr');
+      const { data: sess } = await supabase.auth.getSession();
       const { data, error: fnErr } = await supabase.functions.invoke<OcrResult>('ocr-extract', {
         body: { image_path: path },
+        headers: sess.session?.access_token
+          ? { Authorization: `Bearer ${sess.session.access_token}` }
+          : undefined,
       });
 
       if (fnErr) {
-        setError('OCR unavailable — please fill in order details manually.');
+        const detail = await extractFunctionError(fnErr);
+        setError(`OCR unavailable (${detail}) — please fill in details manually.`);
       } else if (data) {
         setOrderNo(data.order_no ?? '');
         setAmount(data.amount ?? '');
@@ -119,6 +140,7 @@ export function AdminScanPage() {
     setBusyStep('sending');
     setError(null);
     try {
+      const { data: sess } = await supabase.auth.getSession();
       const { error: fnErr } = await supabase.functions.invoke('dispatch-receipt', {
         body: {
           order_no: orderNo,
@@ -127,8 +149,14 @@ export function AdminScanPage() {
           image_path: imagePath,
           recipient_ids: Array.from(selectedIds),
         },
+        headers: sess.session?.access_token
+          ? { Authorization: `Bearer ${sess.session.access_token}` }
+          : undefined,
       });
-      if (fnErr) throw fnErr;
+      if (fnErr) {
+        const detail = await extractFunctionError(fnErr);
+        throw new Error(detail);
+      }
       navigate('/admin');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to dispatch receipt.');
