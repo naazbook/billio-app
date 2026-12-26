@@ -115,7 +115,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const res = await SocialLogin.login({
           provider: 'google',
           options: {
-            scopes: ['profile', 'email'],
             style: 'bottom',
           },
         });
