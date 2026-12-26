@@ -104,3 +104,20 @@ export function formatRelativeTime(iso: string): string {
   if (diffSec < 604800) return `${Math.floor(diffSec / 86400)}d ago`;
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
+
+/**
+ * Lightweight haptic pulse on supported Android devices (no-op on unsupported browsers).
+ */
+export function triggerHaptic(ms = 10): void {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+export function padTwo(n: number): string {
+  return String(Math.max(0, n)).padStart(2, '0');
+}

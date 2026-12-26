@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
     const base64Image = encodeBase64(bytes);
     const mimeType = blob.type || 'image/jpeg';
 
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(ocrApiKey)}`;
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(ocrApiKey)}`;
 
     const prompt =
       'Extract receipt fields for a book distributor invoice/receipt. Return strict JSON with keys: ' +

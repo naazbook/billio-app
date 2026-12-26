@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Bell, Plus, MapPin, UserCheck, CheckCheck, ChevronRight, ReceiptText } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Bell, Plus, AlignJustify, UserCheck, CheckCheck, ChevronRight, ReceiptText, RefreshCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ApkUpdateBanner } from '@/components/ApkUpdateBanner';
 import { FloatingDock } from '@/components/FloatingDock';
+import { ObsidianArcs } from '@/components/ObsidianArcs';
 import { useAuth } from '@/context/AuthContext';
+import { usePullToRefresh } from '@/hooks/useGestures';
 import { createReceiptSignedUrl, isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { formatRelativeTime } from '@/lib/platform';
+import { formatRelativeTime, padTwo, triggerHaptic } from '@/lib/platform';
 import type { AdminReceiptItem } from '@/types/billio';
 
 export function AdminHomePage() {
@@ -15,6 +17,8 @@ export function AdminHomePage() {
   const [activeBuyers, setActiveBuyers] = useState(0);
   const [pendingCount, setPendingCount] = useState(0);
   const [zoneCount, setZoneCount] = useState(0);
+  const [zoneFilter, setZoneFilter] = useState<string>('all');
+  const [showFilters, setShowFilters] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const loadDashboard = useCallback(async () => {
@@ -23,7 +27,6 @@ export function AdminHomePage() {
       return;
     }
 
-    setLoading(true);
     try {
       const [{ data: profiles }, { data: rawReceipts }] = await Promise.all([
         supabase.from('profiles').select('id, status, role, zone'),
@@ -87,97 +90,147 @@ export function AdminHomePage() {
     loadDashboard();
   }, [loadDashboard]);
 
+  const { pullY, refreshing, handlers } = usePullToRefresh(loadDashboard);
+
+  const availableZones = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of receipts) {
+      for (const z of r.zones) set.add(z);
+    }
+    return Array.from(set).sort();
+  }, [receipts]);
+
+  const filteredReceipts = useMemo(() => {
+    if (zoneFilter === 'all') return receipts;
+    return receipts.filter((r) => r.zones.includes(zoneFilter));
+  }, [receipts, zoneFilter]);
+
+  const initials = (profile?.shop_name || profile?.full_name || 'BA')
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
   return (
-    <div className="transition-dissolve flex min-h-screen flex-col bg-white text-[#111111]">
+    <div
+      {...handlers}
+      className="transition-dissolve flex min-h-screen flex-col bg-white text-[#111111]"
+    >
       <ApkUpdateBanner />
 
-      {/* Top Dark Obsidian Rounded Card inside Crisp White Frame (Ref Image Geometry) */}
+      {/* Top Emerald-Obsidian Rounded Card inside Crisp White Frame (Figma Exact Match) */}
       <div className="px-2 pt-2 safe-top">
-        <header className="obsidian-canvas obsidian-ring rounded-[40px] px-5 pt-5 pb-7 text-white shadow-[0_18px_45px_rgba(0,0,0,0.22)]">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              {profile?.avatar_url ? (
-                <img
-                  src={profile.avatar_url}
-                  alt={profile.full_name || 'Admin'}
-                  className="obsidian-ring h-10 w-10 rounded-full object-cover"
-                />
-              ) : (
-                <div className="obsidian-ring flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-sm font-semibold">
-                  {(profile?.full_name || 'A').charAt(0).toUpperCase()}
-                </div>
-              )}
-              <div>
-                <p className="text-[11px] uppercase tracking-wider text-zinc-500">Distributor</p>
-                <h1 className="text-base font-semibold tracking-[-0.02em]">
-                  {profile?.shop_name || profile?.full_name || 'Billio Admin'}
-                </h1>
-              </div>
-            </div>
+        <header className="obsidian-emerald-card obsidian-ring relative overflow-hidden rounded-[40px] px-6 pt-5 pb-7 text-white shadow-[0_20px_50px_rgba(0,0,0,0.24)]">
+          <ObsidianArcs />
+
+          {/* Centered Header Row */}
+          <div className="relative z-10 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(8);
+                navigate('/profile');
+              }}
+              aria-label="Open profile"
+              className="press-tactile flex h-11 w-11 items-center justify-center rounded-full bg-[#1C2F27] text-xs font-semibold tracking-wide text-[#D1FADF] ring-1 ring-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            >
+              {initials}
+            </button>
+
+            <h1 className="truncate px-3 text-base font-medium tracking-[-0.02em] text-zinc-100">
+              {profile?.shop_name || 'Billio Admin'}
+            </h1>
 
             <button
               type="button"
-              onClick={() => navigate('/admin/buyers')}
+              onClick={() => {
+                triggerHaptic(8);
+                navigate('/admin/buyers?tab=pending');
+              }}
               aria-label="Pending requests"
-              className="frosted-btn relative flex h-11 w-11 items-center justify-center rounded-full text-white transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+              className="frosted-btn relative flex h-11 w-11 items-center justify-center rounded-full text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
             >
               <Bell className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-              {pendingCount > 0 && (
-                <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#F59E0B] ring-2 ring-[#09090B]" />
-              )}
+              <span
+                className={`absolute right-2.5 top-2.5 h-2 w-2 rounded-full ring-2 ring-[#0B120F] ${
+                  pendingCount > 0 ? 'bg-[#F59E0B]' : 'bg-[#22C55E]'
+                }`}
+              />
             </button>
           </div>
 
-          {/* Crisp Tabular Mono Counters */}
-          <div className="obsidian-ring mt-6 grid grid-cols-3 divide-x divide-white/10 rounded-3xl bg-white/[0.03] py-4 text-center">
-            <div>
-              <p className="tabular-mono text-2xl font-medium text-white">{receipts.length}</p>
-              <p className="mt-0.5 text-[11px] text-zinc-400">Total Sent</p>
+          {/* Open Borderless Tabular KPIs (Figma Exact Match) */}
+          <div className="relative z-10 mt-7">
+            <p className="tabular-mono text-[10px] font-medium uppercase tracking-[0.16em] text-zinc-400">
+              Dispatch Overview
+            </p>
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <div>
+                <p className="tabular-mono text-[38px] font-light leading-none tracking-[-0.03em] text-white">
+                  {padTwo(receipts.length)}
+                </p>
+                <p className="mt-2 text-xs text-zinc-400">Sent</p>
+              </div>
+              <div>
+                <p className="tabular-mono text-[38px] font-light leading-none tracking-[-0.03em] text-white">
+                  {padTwo(activeBuyers)}
+                </p>
+                <p className="mt-2 text-xs text-zinc-400">Buyers</p>
+              </div>
+              <div>
+                <p className="tabular-mono text-[38px] font-light leading-none tracking-[-0.03em] text-white">
+                  {padTwo(zoneCount)}
+                </p>
+                <p className="mt-2 text-xs text-zinc-400">Zones</p>
+              </div>
             </div>
-            <div>
-              <p className="tabular-mono text-2xl font-medium text-white">{activeBuyers}</p>
-              <p className="mt-0.5 text-[11px] text-zinc-400">Active Buyers</p>
-            </div>
-            <div>
-              <p className="tabular-mono text-2xl font-medium text-white">{zoneCount}</p>
-              <p className="mt-0.5 text-[11px] text-zinc-400">Zones</p>
-            </div>
+            <div className="mt-6 h-px w-full bg-white/10" />
           </div>
 
-          {/* Circular Frosted Quick Actions */}
-          <div className="mt-6 grid grid-cols-3 gap-3">
+          {/* Centered Quick Action Cluster (Soft Mint Primary Scan Circle) */}
+          <div className="relative z-10 mt-6 flex items-center justify-center gap-6">
             <button
               type="button"
-              onClick={() => navigate('/admin/scan')}
-              className="flex flex-col items-center gap-1.5"
+              onClick={() => {
+                triggerHaptic(12);
+                navigate('/admin/scan');
+              }}
+              className="press-tactile flex flex-col items-center gap-2 focus-visible:outline-none"
             >
-              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-[#09090B] transition-transform active:scale-95">
-                <Plus className="h-5 w-5" strokeWidth={1.75} />
+              <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#D1FADF] text-[#09090B] shadow-[0_8px_24px_rgba(34,197,94,0.18)]">
+                <Plus className="h-6 w-6" strokeWidth={1.6} aria-hidden="true" />
               </span>
-              <span className="text-xs font-medium text-zinc-200">+ Scan</span>
+              <span className="text-xs font-medium text-zinc-200">Scan</span>
             </button>
 
             <button
               type="button"
-              onClick={() => navigate('/admin/buyers?tab=approved')}
-              className="flex flex-col items-center gap-1.5"
+              onClick={() => {
+                triggerHaptic(8);
+                navigate('/admin/buyers?tab=approved');
+              }}
+              className="press-tactile flex flex-col items-center gap-2 focus-visible:outline-none"
             >
-              <span className="frosted-btn flex h-12 w-12 items-center justify-center rounded-full text-white transition-transform">
-                <MapPin className="h-5 w-5" strokeWidth={1.5} />
+              <span className="frosted-btn flex h-16 w-16 items-center justify-center rounded-full text-zinc-100">
+                <AlignJustify className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
               </span>
               <span className="text-xs font-medium text-zinc-300">Zones</span>
             </button>
 
             <button
               type="button"
-              onClick={() => navigate('/admin/buyers?tab=pending')}
-              className="relative flex flex-col items-center gap-1.5"
+              onClick={() => {
+                triggerHaptic(8);
+                navigate('/admin/buyers?tab=pending');
+              }}
+              className="press-tactile relative flex flex-col items-center gap-2 focus-visible:outline-none"
             >
-              <span className="frosted-btn flex h-12 w-12 items-center justify-center rounded-full text-white transition-transform">
-                <UserCheck className="h-5 w-5" strokeWidth={1.5} />
+              <span className="frosted-btn flex h-16 w-16 items-center justify-center rounded-full text-zinc-100">
+                <UserCheck className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
               </span>
               {pendingCount > 0 && (
-                <span className="tabular-mono absolute right-5 top-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#F59E0B] px-1 text-[10px] font-bold text-[#09090B]">
+                <span className="tabular-mono absolute right-0 top-0 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#F59E0B] px-1 text-[10px] font-bold text-[#09090B] ring-2 ring-[#0B120F]">
                   {pendingCount}
                 </span>
               )}
@@ -187,93 +240,173 @@ export function AdminHomePage() {
         </header>
       </div>
 
-      {/* Subtle Drag Handle Pill below Obsidian Card (Ref Image Signature) */}
-      <div className="mx-auto mt-3.5 h-1 w-10 rounded-full bg-[#111111]/60" />
+      {/* Subtle Drag Handle + Pull-to-Refresh Indicator */}
+      <div className="flex flex-col items-center pt-3.5">
+        <div className="h-1 w-10 rounded-full bg-[#111111]/60" />
+        {(pullY > 12 || refreshing) && (
+          <div className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-zinc-600">
+            <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} strokeWidth={1.75} aria-hidden="true" />
+            <span>{refreshing ? 'Refreshing...' : pullY >= 62 ? 'Release to refresh' : 'Pull to refresh'}</span>
+          </div>
+        )}
+      </div>
 
-      {/* Stark White Lower Receipt List */}
-      <main className="flex-1 bg-white px-5 pb-28 pt-5 text-[#111111]">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold tracking-[-0.02em]">Sent Receipts</h2>
-          <span className="tabular-mono text-xs text-zinc-600">
-            {receipts.length} {receipts.length === 1 ? 'item' : 'items'}
-          </span>
+      {/* Stark White Lower Receipt Sheet (GPU translated on pull) */}
+      <main
+        style={{
+          transform: pullY > 0 ? `translate3d(0, ${Math.min(40, pullY * 0.5)}px, 0)` : undefined,
+          transition: pullY === 0 ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' : undefined,
+        }}
+        className="flex-1 bg-white px-5 pb-28 pt-4 text-[#111111]"
+      >
+        <div className="mb-3.5 flex items-center justify-between">
+          <h2 className="text-base font-semibold tracking-[-0.02em]">Recent Dispatches</h2>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(8);
+              setShowFilters((s) => !s);
+            }}
+            className="min-h-[36px] rounded-full px-3 text-xs font-medium text-zinc-600 underline-offset-4 hover:text-[#111111] hover:underline"
+          >
+            {zoneFilter === 'all' ? 'Filter' : zoneFilter}
+          </button>
         </div>
 
-        {loading ? (
-          <div className="space-y-3">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="h-20 animate-pulse rounded-2xl bg-[#F4F4F5]" />
+        {showFilters && availableZones.length > 0 && (
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setZoneFilter('all');
+                setShowFilters(false);
+              }}
+              className={`rounded-full px-3 py-1.5 text-xs font-medium ${
+                zoneFilter === 'all' ? 'bg-[#09090B] text-white' : 'bg-[#F4F4F5] text-zinc-700'
+              }`}
+            >
+              All Zones
+            </button>
+            {availableZones.map((z) => (
+              <button
+                key={z}
+                type="button"
+                onClick={() => {
+                  setZoneFilter(z);
+                  setShowFilters(false);
+                }}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium ${
+                  zoneFilter === z ? 'bg-[#09090B] text-white' : 'bg-[#F4F4F5] text-zinc-700'
+                }`}
+              >
+                {z}
+              </button>
             ))}
           </div>
-        ) : receipts.length === 0 ? (
+        )}
+
+        {loading ? (
+          <div className="space-y-2.5">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-[74px] animate-pulse rounded-3xl bg-[#F4F4F5]" />
+            ))}
+          </div>
+        ) : filteredReceipts.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-3xl bg-[#F4F4F5] px-6 py-12 text-center">
-            <ReceiptText className="mb-3 h-8 w-8 text-zinc-400" strokeWidth={1.5} />
+            <ReceiptText className="mb-3 h-8 w-8 text-zinc-500" strokeWidth={1.5} aria-hidden="true" />
             <p className="text-sm font-medium text-[#111111]">No receipts dispatched yet</p>
-            <p className="mt-1 text-xs text-zinc-500">
-              Tap + Scan to snap a receipt, extract order details, and notify buyers.
+            <p className="mt-1 text-xs text-zinc-600">
+              Tap Scan to snap a receipt, extract order details, and notify buyers.
             </p>
             <button
               type="button"
               onClick={() => navigate('/admin/scan')}
-              className="mt-4 rounded-full bg-[#09090B] px-5 py-2.5 text-xs font-semibold text-white"
+              className="press-tactile mt-4 rounded-full bg-[#09090B] px-5 py-2.5 text-xs font-semibold text-white"
             >
               Scan First Receipt
             </button>
           </div>
         ) : (
           <div className="space-y-2.5">
-            {receipts.map((item) => {
+            {filteredReceipts.map((item, idx) => {
+              const featured = idx === 0;
               const allSeen = item.total_recipients > 0 && item.seen_count === item.total_recipients;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => navigate(`/receipt/${item.id}`)}
-                  className="flex w-full items-center gap-3.5 rounded-2xl bg-[#F4F4F5] p-3 text-left transition-transform active:scale-[0.99]"
+                  onClick={() => {
+                    triggerHaptic(8);
+                    navigate(`/receipt/${item.id}`);
+                  }}
+                  className={`receipt-row-cv press-tactile flex w-full items-center gap-3.5 rounded-3xl p-3 text-left ${
+                    featured ? 'bg-[#09090B] text-white shadow-[0_10px_28px_rgba(0,0,0,0.16)]' : 'bg-[#F4F4F5] text-[#111111]'
+                  }`}
                 >
                   {item.signed_url ? (
                     <img
                       src={item.signed_url}
                       alt={item.order_no || 'Receipt'}
-                      className="h-14 w-12 shrink-0 rounded-xl bg-zinc-200 object-cover"
+                      loading="lazy"
+                      decoding="async"
+                      className="h-12 w-11 shrink-0 rounded-2xl bg-zinc-200 object-cover"
                     />
                   ) : (
-                    <div className="flex h-14 w-12 shrink-0 items-center justify-center rounded-xl bg-zinc-200 text-zinc-500">
-                      <ReceiptText className="h-5 w-5" strokeWidth={1.5} />
+                    <div
+                      className={`flex h-12 w-11 shrink-0 items-center justify-center rounded-2xl ${
+                        featured ? 'bg-white/10 text-zinc-200' : 'bg-zinc-200 text-zinc-600'
+                      }`}
+                    >
+                      <ReceiptText className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
                     </div>
                   )}
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="tabular-mono truncate text-sm font-semibold text-[#111111]">
+                      <span className="tabular-mono truncate text-sm font-semibold">
                         {item.order_no ? `#${item.order_no}` : 'Receipt'}
                       </span>
-                      <span className="tabular-mono shrink-0 text-sm font-semibold text-[#111111]">
+                      <span
+                        className={`tabular-mono shrink-0 text-sm font-semibold ${
+                          featured ? 'text-[#4ADE80]' : 'text-[#111111]'
+                        }`}
+                      >
                         {item.amount || '—'}
                       </span>
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-zinc-500">
+                    <p
+                      className={`mt-0.5 truncate text-xs ${
+                        featured ? 'text-zinc-300' : 'text-zinc-600'
+                      }`}
+                    >
                       {item.summary_text || 'Book dispatch receipt'}
                     </p>
-                    <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
-                      <div className="flex items-center gap-1.5 truncate">
-                        <span className="rounded-full bg-white px-2 py-0.5 font-medium text-zinc-600">
-                          {item.zones.length > 0 ? item.zones.join(', ') : 'Direct'}
-                        </span>
-                        <span className="text-zinc-400">{formatRelativeTime(item.created_at)}</span>
-                      </div>
+                    <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                      <span className={featured ? 'text-zinc-400' : 'text-zinc-600'}>
+                        {item.zones.length > 0 ? item.zones.join(', ') : 'Direct'} · {formatRelativeTime(item.created_at)}
+                      </span>
                       <span
                         className={`tabular-mono inline-flex shrink-0 items-center gap-1 font-medium ${
-                          allSeen ? 'text-[#15803D]' : 'text-zinc-600'
+                          featured
+                            ? allSeen
+                              ? 'text-[#4ADE80]'
+                              : 'text-zinc-300'
+                            : allSeen
+                              ? 'text-[#15803D]'
+                              : 'text-zinc-600'
                         }`}
                       >
-                        <CheckCheck className={`h-3.5 w-3.5 ${allSeen ? 'text-[#22C55E]' : 'text-zinc-400'}`} strokeWidth={1.75} />
-                        {item.seen_count}/{item.total_recipients}
+                        <CheckCheck className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                        {item.seen_count}/{item.total_recipients} Seen
                       </span>
                     </div>
                   </div>
 
-                  <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" strokeWidth={1.5} />
+                  <ChevronRight
+                    className={`h-4 w-4 shrink-0 ${featured ? 'text-zinc-500' : 'text-zinc-400'}`}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
                 </button>
               );
             })}

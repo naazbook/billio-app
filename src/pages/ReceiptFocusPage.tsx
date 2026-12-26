@@ -2,14 +2,17 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Download, ZoomIn, ZoomOut, CheckCircle2, Loader2 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
+import { useSwipeDownDismiss } from '@/hooks/useGestures';
 import { saveImageToGallery } from '@/hooks/useMedia';
 import { createReceiptSignedUrl, isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { triggerHaptic } from '@/lib/platform';
 import type { Receipt } from '@/types/billio';
 
 export function ReceiptFocusPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user, profile } = useAuth();
+  const { dragY, dragging, handlers: dismissHandlers } = useSwipeDownDismiss(() => navigate(-1));
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [zoomed, setZoomed] = useState(false);
@@ -80,35 +83,51 @@ export function ReceiptFocusPage() {
   };
 
   return (
-    <div className="obsidian-canvas transition-sheet-up flex min-h-screen flex-col text-white">
-      {/* Header */}
-      <header className="flex items-center justify-between px-5 pt-5 pb-4 safe-top">
-        <button
-          type="button"
-          onClick={() => navigate(-1)}
-          aria-label="Go back"
-          className="frosted-btn flex h-10 w-10 items-center justify-center rounded-full"
-        >
-          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
-        </button>
-        <span className="tabular-mono text-sm font-medium text-zinc-200">
-          {receipt?.order_no ? `#${receipt.order_no}` : 'Receipt'}
-        </span>
-        <button
-          type="button"
-          onClick={() => setZoomed((z) => !z)}
-          aria-label={zoomed ? 'Zoom out' : 'Zoom in'}
-          className="frosted-btn flex h-10 w-10 items-center justify-center rounded-full"
-        >
-          {zoomed ? (
-            <ZoomOut className="h-4 w-4" strokeWidth={1.5} />
-          ) : (
-            <ZoomIn className="h-4 w-4" strokeWidth={1.5} />
-          )}
-        </button>
+    <div
+      style={{
+        transform: dragging ? `translate3d(0, ${dragY}px, 0)` : undefined,
+        opacity: dragging ? Math.max(0.55, 1 - dragY / 280) : undefined,
+        transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
+      }}
+      className="obsidian-emerald-card transition-sheet-up flex min-h-screen flex-col text-white"
+    >
+      {/* Header / Swipe-Down Handle */}
+      <header {...dismissHandlers} className="flex flex-col px-5 pt-3 pb-4 safe-top">
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(8);
+              navigate(-1);
+            }}
+            aria-label="Go back"
+            className="frosted-btn flex h-11 w-11 items-center justify-center rounded-full"
+          >
+            <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+          </button>
+          <span className="tabular-mono text-sm font-medium text-zinc-200">
+            {receipt?.order_no ? `#${receipt.order_no}` : 'Receipt'}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(8);
+              setZoomed((z) => !z);
+            }}
+            aria-label={zoomed ? 'Zoom out' : 'Zoom in'}
+            className="frosted-btn flex h-11 w-11 items-center justify-center rounded-full"
+          >
+            {zoomed ? (
+              <ZoomOut className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            ) : (
+              <ZoomIn className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            )}
+          </button>
+        </div>
       </header>
 
-      {/* Zoomable Receipt Photo */}
+      {/* Zoomable Receipt Photo (Native pinch-zoom + double-tap toggle) */}
       <div className="flex-1 overflow-auto px-4 pb-6">
         {loading ? (
           <div className="flex h-96 items-center justify-center rounded-3xl bg-[#141417]">
@@ -120,12 +139,17 @@ export function ReceiptFocusPage() {
           </div>
         ) : signedUrl ? (
           <div
+            onDoubleClick={() => {
+              triggerHaptic(8);
+              setZoomed((z) => !z);
+            }}
             onClick={() => setZoomed((z) => !z)}
-            className="obsidian-ring overflow-auto rounded-3xl bg-[#141417] p-1"
+            className="obsidian-ring pinch-zoom-surface overflow-auto rounded-3xl bg-[#141417] p-1"
           >
             <img
               src={signedUrl}
               alt={`Receipt ${receipt?.order_no || ''}`}
+              decoding="async"
               className={`mx-auto rounded-2xl transition-transform duration-200 ${
                 zoomed ? 'w-[175%] max-w-none cursor-zoom-out' : 'w-full cursor-zoom-in object-contain'
               }`}

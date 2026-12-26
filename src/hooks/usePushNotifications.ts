@@ -88,27 +88,29 @@ export function usePushNotifications(userId: string | undefined, onNavigate?: (u
         return false;
       }
 
-      const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
+      const vapidPublicKey = (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined)?.trim();
       if (!vapidPublicKey) {
         setState('error');
-        setErrorMessage('VITE_VAPID_PUBLIC_KEY is not configured yet.');
+        setErrorMessage('VITE_VAPID_PUBLIC_KEY is not configured in Vercel environment variables.');
         return false;
       }
 
       const permission = await Notification.requestPermission();
       if (permission !== 'granted') {
         setState('denied');
+        setErrorMessage('Notification permission denied in browser settings.');
         return false;
       }
 
       const registration = await navigator.serviceWorker.ready;
-      const existing = await registration.pushManager.getSubscription();
-      const subscription =
-        existing ??
-        (await registration.pushManager.subscribe({
+      const appServerKey = urlBase64ToUint8Array(vapidPublicKey) as BufferSource;
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey) as BufferSource,
-        }));
+          applicationServerKey: appServerKey,
+        });
+      }
 
       const { error } = await supabase.from('user_devices').upsert(
         {
@@ -125,7 +127,14 @@ export function usePushNotifications(userId: string | undefined, onNavigate?: (u
       return true;
     } catch (err) {
       setState('error');
-      setErrorMessage(err instanceof Error ? err.message : 'Could not enable notifications');
+      const raw = err instanceof Error ? err.message : 'Could not enable notifications';
+      if (/push service error/i.test(raw)) {
+        setErrorMessage(
+          'Push service rejected registration. Check: (1) use Chrome/Edge or iOS Home Screen PWA (not Brave with Google push off), (2) verify VITE_VAPID_PUBLIC_KEY in Vercel has no quotes/spaces.'
+        );
+      } else {
+        setErrorMessage(raw);
+      }
       return false;
     }
   }, [userId, onNavigate]);

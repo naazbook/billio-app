@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Camera, Loader2, Send, Check, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { captureReceiptImage } from '@/hooks/useMedia';
+import { useSwipeDownDismiss } from '@/hooks/useGestures';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { triggerHaptic } from '@/lib/platform';
 import type { OcrResult, Profile } from '@/types/billio';
 
 async function extractFunctionError(err: unknown): Promise<string> {
@@ -23,6 +25,7 @@ async function extractFunctionError(err: unknown): Promise<string> {
 
 export function AdminScanPage() {
   const navigate = useNavigate();
+  const { dragY, dragging, handlers: dismissHandlers } = useSwipeDownDismiss(() => navigate('/admin'));
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [imagePath, setImagePath] = useState<string | null>(null);
   const [orderNo, setOrderNo] = useState('');
@@ -166,20 +169,33 @@ export function AdminScanPage() {
   };
 
   return (
-    <div className="obsidian-canvas transition-sheet-up min-h-screen px-5 pb-12 pt-5 text-white safe-top safe-bottom">
+    <div
+      style={{
+        transform: dragging ? `translate3d(0, ${dragY}px, 0)` : undefined,
+        opacity: dragging ? Math.max(0.55, 1 - dragY / 280) : undefined,
+        transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
+      }}
+      className="obsidian-emerald-card transition-sheet-up min-h-screen px-5 pb-12 pt-3 text-white safe-top safe-bottom"
+    >
       <div className="mx-auto max-w-md">
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => navigate('/admin')}
-            aria-label="Back to feed"
-            className="frosted-btn flex h-10 w-10 items-center justify-center rounded-full"
-          >
-            <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
-          </button>
-          <h1 className="text-base font-semibold tracking-[-0.02em]">Scan &amp; Dispatch</h1>
-          <div className="w-10" />
+        {/* Swipe-Down Handle + Header */}
+        <div {...dismissHandlers} className="pb-2">
+          <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(8);
+                navigate('/admin');
+              }}
+              aria-label="Back to feed"
+              className="frosted-btn flex h-11 w-11 items-center justify-center rounded-full"
+            >
+              <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            </button>
+            <h1 className="text-base font-semibold tracking-[-0.02em]">Scan &amp; Dispatch</h1>
+            <div className="w-11" />
+          </div>
         </div>
 
         {/* 1. Receipt Capture Card */}

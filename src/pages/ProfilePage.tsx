@@ -2,6 +2,7 @@ import { Bell, LogOut, Share2, Shield, CheckCircle2, Smartphone } from 'lucide-r
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FloatingDock } from '@/components/FloatingDock';
+import { ObsidianArcs } from '@/components/ObsidianArcs';
 import { useAuth } from '@/context/AuthContext';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { APP_VERSION } from '@/types/billio';
@@ -30,41 +31,46 @@ export function ProfilePage() {
   const dockMode = profile?.role === 'admin' ? 'admin' : 'buyer';
 
   return (
-    <div className="obsidian-canvas flex min-h-screen flex-col text-white">
-      <header className="px-5 pt-8 pb-8 safe-top">
-        <div className="flex items-center gap-4">
-          {profile?.avatar_url ? (
-            <img
-              src={profile.avatar_url}
-              alt={profile.full_name}
-              className="obsidian-ring h-16 w-16 rounded-full object-cover"
-            />
-          ) : (
-            <div className="obsidian-ring flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-xl font-semibold">
-              {(profile?.full_name || 'U').charAt(0).toUpperCase()}
-            </div>
-          )}
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-semibold tracking-[-0.02em]">
-              {profile?.shop_name || profile?.full_name || 'Billio User'}
-            </h1>
-            <p className="truncate text-xs text-zinc-400">{profile?.email}</p>
-            <div className="mt-2 flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-medium capitalize text-zinc-200">
-                <Shield className="h-3 w-3" strokeWidth={1.5} />
-                {profile?.role || 'buyer'}
-              </span>
-              {profile?.zone && (
-                <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-zinc-300">
-                  {profile.zone}
+    <div className="transition-dissolve flex min-h-screen flex-col bg-white text-[#111111]">
+      <div className="px-2 pt-2 safe-top">
+        <header className="obsidian-emerald-card obsidian-ring relative overflow-hidden rounded-[40px] px-6 pt-7 pb-8 text-white shadow-[0_20px_50px_rgba(0,0,0,0.24)]">
+          <ObsidianArcs />
+          <div className="relative z-10 flex items-center gap-4">
+            {profile?.avatar_url ? (
+              <img
+                src={profile.avatar_url}
+                alt={profile.full_name}
+                className="obsidian-ring h-16 w-16 rounded-full object-cover"
+              />
+            ) : (
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#1C2F27] text-xl font-semibold text-[#D1FADF] ring-1 ring-white/15">
+                {(profile?.full_name || 'U').charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <h1 className="truncate text-xl font-semibold tracking-[-0.02em]">
+                {profile?.shop_name || profile?.full_name || 'Billio User'}
+              </h1>
+              <p className="truncate text-xs text-zinc-300">{profile?.email}</p>
+              <div className="mt-2 flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#22C55E]/15 px-2.5 py-0.5 text-[11px] font-medium capitalize text-[#D1FADF] ring-1 ring-[#22C55E]/25">
+                  <Shield className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
+                  {profile?.role || 'buyer'}
                 </span>
-              )}
+                {profile?.zone && (
+                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-zinc-200">
+                    {profile.zone}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      </header>
+        </header>
+      </div>
 
-      <main className="flex-1 rounded-t-[32px] bg-white px-5 pb-28 pt-6 text-[#111111]">
+      <div className="mx-auto mt-3.5 h-1 w-10 rounded-full bg-[#111111]/60" />
+
+      <main className="flex-1 bg-white px-5 pb-28 pt-5 text-[#111111]">
         <div className="mx-auto max-w-md space-y-3">
           {/* Push Notifications */}
           <button

@@ -15,7 +15,9 @@ export function jsonResponse(body: unknown, status = 200) {
 
 export function getAdminClient() {
   const url = Deno.env.get('SUPABASE_URL')!;
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+  const serviceKey =
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ??
+    Deno.env.get('SUPABASE_SECRET_KEY')!;
   return createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
@@ -38,10 +40,18 @@ export async function requireAdmin(req: Request) {
     .from('profiles')
     .select('id, role, status')
     .eq('id', userData.user.id)
-    .single();
+    .maybeSingle();
 
-  if (profileError || !profile || profile.role !== 'admin') {
-    throw { status: 403, message: 'Admin privileges required' };
+  if (profileError) {
+    throw { status: 500, message: `Profile lookup failed: ${profileError.message}` };
+  }
+
+  if (!profile) {
+    throw { status: 403, message: `No profile found for user ${userData.user.id}` };
+  }
+
+  if (profile.role !== 'admin') {
+    throw { status: 403, message: `Admin privileges required (current role: ${profile.role})` };
   }
 
   return { user: userData.user, adminClient };
