@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#09090B" />
+  <defs>
+    <linearGradient id="billio-body" x1="156" y1="92" x2="356" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="#F4F4F5" />
+      <stop offset="100%" stop-color="#D4D4D8" />
+    </linearGradient>
+    <linearGradient id="billio-fold" x1="292" y1="92" x2="364" y2="164" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E4E4E7" />
+      <stop offset="100%" stop-color="#A1A1AA" />
+    </linearGradient>
+    <filter id="billio-shadow" x="110" y="76" width="292" height="380" filterUnits="userSpaceOnUse">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#000000" flood-opacity="0.55" />
+    </filter>
+  </defs>
+  <g filter="url(#billio-shadow)">
+    <!-- Receipt body with folded top-right corner & serrated bottom -->
+    <path
+      d="M156 120C156 104.536 168.536 92 184 92H292L364 164V396L338 416L312 396L286 416L260 396L234 416L208 396L182 416L156 396V120Z"
+      fill="url(#billio-body)"
+    />
+    <!-- Folded corner flap -->
+    <path d="M292 92V144C292 155.046 300.954 164 312 164H364L292 92Z" fill="url(#billio-fold)" />
+    <!-- Glossy top highlight -->
+    <path
+      d="M184 102H284V112H184C178.477 112 174 116.477 174 122V112C174 106.477 178.477 102 184 102Z"
+      fill="#FFFFFF"
+      fill-opacity="0.85"
+    />
+    <!-- Three horizontal receipt lines -->
+    <rect x="196" y="212" width="120" height="18" rx="9" fill="#09090B" />
+    <rect x="196" y="256" width="96" height="18" rx="9" fill="#18181B" fill-opacity="0.72" />
+    <rect x="196" y="300" width="68" height="18" rx="9" fill="#18181B" fill-opacity="0.45" />
+  </g>
+</svg>

@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-ssr
+.env
+.env.local
+.env.*.local
+*.local
+assets-preview/_splash_frames
+android/.gradle
+android/app/build
+android/local.properties
+.DS_Store

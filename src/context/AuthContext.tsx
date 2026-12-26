@@ -1,0 +1,162 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import type { Session, User } from '@supabase/supabase-js';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import type { Profile } from '@/types/billio';
+
+interface AuthContextValue {
+  session: Session | null;
+  user: User | null;
+  profile: Profile | null;
+  loading: boolean;
+  configured: boolean;
+  refreshProfile: () => Promise<void>;
+  signInWithGoogle: () => Promise<{ error: string | null }>;
+  signInWithEmail: (email: string, password: string) => Promise<{ error: string | null }>;
+  signUpWithEmail: (email: string, password: string, fullName: string) => Promise<{ error: string | null }>;
+  signOut: () => Promise<void>;
+  updateOnboarding: (data: { shop_name: string; zone: string; phone?: string }) => Promise<{ error: string | null }>;
+}
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const fetchProfile = useCallback(async (userId: string) => {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (!error && data) {
+      setProfile(data as Profile);
+    } else {
+      setProfile(null);
+    }
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    if (!session?.user?.id || !isSupabaseConfigured) return;
+    await fetchProfile(session.user.id);
+  }, [session?.user?.id, fetchProfile]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      setLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!mounted) return;
+      setSession(data.session);
+      if (data.session?.user?.id) {
+        await fetchProfile(data.session.user.id);
+      }
+      if (mounted) setLoading(false);
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, nextSession) => {
+      if (!mounted) return;
+      setSession(nextSession);
+      if (nextSession?.user?.id) {
+        await fetchProfile(nextSession.user.id);
+      } else {
+        setProfile(null);
+      }
+      setLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [fetchProfile]);
+
+  const signInWithGoogle = useCallback(async () => {
+    if (!isSupabaseConfigured) return { error: 'Supabase is not configured. Add .env.local keys.' };
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}/`,
+      },
+    });
+    return { error: error?.message ?? null };
+  }, []);
+
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
+    if (!isSupabaseConfigured) return { error: 'Supabase is not configured. Add .env.local keys.' };
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    return { error: error?.message ?? null };
+  }, []);
+
+  const signUpWithEmail = useCallback(async (email: string, password: string, fullName: string) => {
+    if (!isSupabaseConfigured) return { error: 'Supabase is not configured. Add .env.local keys.' };
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        data: { full_name: fullName },
+      },
+    });
+    return { error: error?.message ?? null };
+  }, []);
+
+  const signOut = useCallback(async () => {
+    if (!isSupabaseConfigured) return;
+    await supabase.auth.signOut();
+    setProfile(null);
+    setSession(null);
+  }, []);
+
+  const updateOnboarding = useCallback(
+    async (data: { shop_name: string; zone: string; phone?: string }) => {
+      if (!session?.user?.id || !isSupabaseConfigured) {
+        return { error: 'Not authenticated.' };
+      }
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          shop_name: data.shop_name.trim(),
+          zone: data.zone.trim(),
+          phone: data.phone?.trim() || null,
+        })
+        .eq('id', session.user.id);
+
+      if (!error) {
+        await fetchProfile(session.user.id);
+      }
+      return { error: error?.message ?? null };
+    },
+    [session?.user?.id, fetchProfile]
+  );
+
+  return (
+    <AuthContext.Provider
+      value={{
+        session,
+        user: session?.user ?? null,
+        profile,
+        loading,
+        configured: isSupabaseConfigured,
+        refreshProfile,
+        signInWithGoogle,
+        signInWithEmail,
+        signUpWithEmail,
+        signOut,
+        updateOnboarding,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
+  return ctx;
+}

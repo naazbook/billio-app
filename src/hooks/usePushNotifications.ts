@@ -1,0 +1,134 @@
+import { useCallback, useState } from 'react';
+import { PushNotifications } from '@capacitor/push-notifications';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { isNativeAndroid, urlBase64ToUint8Array } from '@/lib/platform';
+
+export type PushRegistrationState = 'idle' | 'registering' | 'enabled' | 'denied' | 'unsupported' | 'error';
+
+export function usePushNotifications(userId: string | undefined, onNavigate?: (url: string) => void) {
+  const [state, setState] = useState<PushRegistrationState>('idle');
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const registerPush = useCallback(async () => {
+    if (!userId || !isSupabaseConfigured) {
+      setState('error');
+      setErrorMessage('Sign in first to enable push notifications.');
+      return false;
+    }
+
+    setState('registering');
+    setErrorMessage(null);
+
+    try {
+      // Android Native FCM via Capacitor
+      if (isNativeAndroid()) {
+        const permStatus = await PushNotifications.requestPermissions();
+        if (permStatus.receive !== 'granted') {
+          setState('denied');
+          return false;
+        }
+
+        // Create high-priority notification channel matching Edge Function channel_id
+        try {
+          await PushNotifications.createChannel({
+            id: 'billio_receipts',
+            name: 'Billio Receipts & Updates',
+            description: 'Instant receipt dispatches and approval alerts',
+            importance: 5,
+            visibility: 1,
+            sound: 'default',
+            vibration: true,
+          });
+        } catch {
+          // Channel creation may fail on older Android versions; non-fatal
+        }
+
+        await PushNotifications.removeAllListeners();
+
+        const token = await new Promise<string>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error('FCM registration timed out')), 15000);
+
+          PushNotifications.addListener('registration', (t) => {
+            clearTimeout(timeout);
+            resolve(t.value);
+          });
+
+          PushNotifications.addListener('registrationError', (err) => {
+            clearTimeout(timeout);
+            reject(new Error(err.error || 'FCM registration error'));
+          });
+
+          PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+            const url = (action.notification.data as { url?: string } | undefined)?.url;
+            if (url && onNavigate) onNavigate(url);
+          });
+
+          PushNotifications.register();
+        });
+
+        const { error } = await supabase.from('user_devices').upsert(
+          {
+            user_id: userId,
+            platform: 'android',
+            push_token: token,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id,platform' }
+        );
+        if (error) throw error;
+
+        setState('enabled');
+        return true;
+      }
+
+      // iOS Safari PWA / Web Push (VAPID)
+      if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+        setState('unsupported');
+        setErrorMessage('Add Billio to your Home Screen in Safari to enable push notifications.');
+        return false;
+      }
+
+      const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
+      if (!vapidPublicKey) {
+        setState('error');
+        setErrorMessage('VITE_VAPID_PUBLIC_KEY is not configured yet.');
+        return false;
+      }
+
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted') {
+        setState('denied');
+        return false;
+      }
+
+      const registration = await navigator.serviceWorker.ready;
+      const existing = await registration.pushManager.getSubscription();
+      const subscription =
+        existing ??
+        (await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey) as BufferSource,
+        }));
+
+      const { error } = await supabase.from('user_devices').upsert(
+        {
+          user_id: userId,
+          platform: 'ios_pwa',
+          push_token: subscription.toJSON(),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id,platform' }
+      );
+      if (error) throw error;
+
+      setState('enabled');
+      return true;
+    } catch (err) {
+      setState('error');
+      setErrorMessage(err instanceof Error ? err.message : 'Could not enable notifications');
+      return false;
+    }
+  }, [userId, onNavigate]);
+
+  return { state, errorMessage, registerPush };
+}
