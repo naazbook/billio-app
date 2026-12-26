@@ -3,6 +3,7 @@ import { ArrowRight, Mail, Lock, User } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { BillioLogo } from '@/components/BillioLogo';
 import { useAuth } from '@/context/AuthContext';
+import { isNativePlatform } from '@/lib/platform';
 
 export function AuthPage() {
   const { signInWithGoogle, signInWithEmail, signUpWithEmail, configured } = useAuth();
@@ -162,11 +163,13 @@ export function AuthPage() {
             <p className="mt-3 rounded-xl bg-[#22C55E]/10 px-3 py-2 text-xs text-[#15803D]">{info}</p>
           )}
 
-          <div className="mt-6 flex items-center justify-center gap-4 text-xs text-zinc-500">
-            <Link to="/join" className="hover:text-[#111111] hover:underline">
-              Install App / APK
-            </Link>
-          </div>
+          {!isNativePlatform() && (
+            <div className="mt-6 flex items-center justify-center gap-4 text-xs text-zinc-500">
+              <Link to="/join" className="hover:text-[#111111] hover:underline">
+                Install App / APK
+              </Link>
+            </div>
+          )}
         </div>
       </div>
     </div>

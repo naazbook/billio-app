@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
+import { SocialLogin } from '@capgo/capacitor-social-login';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { isNativeAndroid } from '@/lib/platform';
 import type { Profile } from '@/types/billio';
 
 interface AuthContextValue {
@@ -92,6 +94,48 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signInWithGoogle = useCallback(async () => {
     if (!isSupabaseConfigured) return { error: 'Supabase is not configured. Add .env.local keys.' };
+
+    // Native Android APK: open built-in Google "Choose an account" bottom sheet
+    if (isNativeAndroid()) {
+      const webClientId = (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID as string | undefined)?.trim();
+      if (!webClientId) {
+        return {
+          error: 'Native Google Sign-In requires VITE_GOOGLE_WEB_CLIENT_ID to be set before building the APK.',
+        };
+      }
+
+      try {
+        await SocialLogin.initialize({
+          google: {
+            webClientId,
+            mode: 'online',
+          },
+        });
+
+        const res = await SocialLogin.login({
+          provider: 'google',
+          options: {
+            scopes: ['profile', 'email'],
+            style: 'bottom',
+          },
+        });
+
+        const result = res.result as { idToken?: string | null };
+        if (!result?.idToken) {
+          return { error: 'Google sign-in did not return an ID token.' };
+        }
+
+        const { error } = await supabase.auth.signInWithIdToken({
+          provider: 'google',
+          token: result.idToken,
+        });
+        return { error: error?.message ?? null };
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : 'Google sign-in cancelled or failed.' };
+      }
+    }
+
+    // Web / iOS PWA: standard OAuth redirect
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {

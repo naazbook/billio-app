@@ -3,7 +3,7 @@ import { Download, Share, PlusSquare, Smartphone, ArrowRight } from 'lucide-reac
 import { QRCodeSVG } from 'qrcode.react';
 import { useNavigate } from 'react-router-dom';
 import { BillioLogo } from '@/components/BillioLogo';
-import { detectClientOS, isStandalonePwa } from '@/lib/platform';
+import { detectClientOS, isNativePlatform, isStandalonePwa } from '@/lib/platform';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import type { AndroidVersionConfig } from '@/types/billio';
 
@@ -13,6 +13,12 @@ export function JoinPage() {
   const standalone = isStandalonePwa();
   const [apkConfig, setApkConfig] = useState<AndroidVersionConfig | null>(null);
   const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}/join` : 'https://billio.app/join';
+
+  useEffect(() => {
+    if (isNativePlatform()) {
+      navigate('/', { replace: true });
+    }
+  }, [navigate]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
