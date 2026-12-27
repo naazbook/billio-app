@@ -1,55 +1,124 @@
-# Billio — Receipt & Dispatch App
+<div align="center">
+  <img src="public/billio-icon-1024.png" alt="Billio Logo" width="88" height="88" />
+  <h1>Billio — Receipt &amp; Dispatch</h1>
+  <p><strong>Zero-VPS, $0-cost receipt &amp; dispatch distribution platform for Indian book distributors (<code>INR / ₹</code>, <code>+91</code>).</strong></p>
 
-Zero-VPS, $0-cost receipt and dispatch distribution app for Indian book distributors (`INR / ₹`, `+91`). Single React/TypeScript codebase deploying simultaneously as an **installable PWA (iOS/Web on Vercel)** and a **native Android APK (Capacitor 6, `v1.1.0`, cloud-built via GitHub Actions)**.
+  <p>
+    <a href="https://github.com/naazbook/billio-app/releases/latest/download/billio-latest.apk"><strong>⬇ Download Latest Android APK (v1.1.0)</strong></a>
+    &nbsp;·&nbsp;
+    <a href="https://billio-app.vercel.app"><strong>🌐 Open Web / PWA</strong></a>
+    &nbsp;·&nbsp;
+    <a href="https://billio-app.vercel.app/join"><strong>📲 Smart Install (/join)</strong></a>
+    &nbsp;·&nbsp;
+    <a href="https://www.figma.com/design/UyO547Awxe40XohwoaPQlE"><strong>🎨 Figma Design System</strong></a>
+  </p>
 
-- **AI/Developer Context:** See [AGENTS.md](AGENTS.md) for architecture, migrations, Edge Functions, and resolved gotchas.
-- **Upgrade History & Plan:** See [UPGRADE_PLAN.md](UPGRADE_PLAN.md) for completed batches and strategy.
-- **Download Latest Android APK:** [billio-latest.apk](https://github.com/naazbook/billio-app/releases/latest/download/billio-latest.apk) *(permanent release link — auto-updates over the air after install)*
-- **Live Web/PWA:** `https://billio-app.vercel.app` (install page: `/join`, about & updates: `/about`, legal: `/privacy` & `/terms`, DEV/Admin preview: `/preview`)
-- **Figma Design System:** [Billio — Design System & Screens](https://www.figma.com/design/UyO547Awxe40XohwoaPQlE)
+  <br />
+  <img src="public/billio-og.png" alt="Billio App Preview" width="760" />
+</div>
 
-## Key Features
-- **Admin Desk (Mobile + Dedicated Desktop Shell):** Persistent `lg:` sidebar, Master-Detail dispatch table + inline Receipt Inspector, DB-accurate `Today ₹` / `Month ₹` KPIs + Weekly Pulse, search/filter/pagination, formula-safe CSV export, edit/delete receipts, `+91` WhatsApp nudges, and editable Delivery Zones.
-- **Scan & PC ↔ Phone Relay:** Camera capture (`1200px` JPEG), desktop drag-and-drop & `Ctrl+V` paste, QR Live Scan Relay (Supabase Realtime), Gemini Flash OCR with rotating laser scan loop, 30-day duplicate `order_no` guard, and `Send & Scan Next`.
-- **Buyer App & Offline Support:** Instant push alerts, offline feed metadata & keyed image cache (wiped on sign-out), double-tap/pinch zoom, native Share Sheet (`@capacitor/share`), and unread app badge.
-- **Custom Tones, Gestures & Compact Widgets:** `billio_receipt.wav` (`billio_receipts_v2`) & `billio_admin.mp3` (`billio_admin_v2`), in-app tone preview & prefs, horizontal swipe tab navigation, `ACTION_SEND` native share-in, and compact **`2×2`** & **`4×1`** Android Home Screen widgets.
-- **Security & Compliance:** Hardened RLS (IDOR protection, approved-admin checks, zone lock, 5 MB image bucket limit), Vercel CSP/HSTS headers, `allowBackup="false"`, DPDP-ready `/privacy` & `/terms`, Forgot Password, and in-app **Delete Account**.
+---
 
-## Stack
-- **Frontend:** Vite 6 + React 18 + TypeScript + Tailwind CSS 3 + `vite-plugin-pwa`
-- **Mobile:** Capacitor 6 (`com.billio.app`, `@capacitor/app`, `@capacitor/share`, `@capacitor/camera`, `@capacitor/filesystem`, `@capacitor/push-notifications`, `@capgo/capacitor-social-login@6.0.1`)
-- **Backend:** Supabase (Auth, Postgres + RLS, Private Storage, Deno Edge Functions)
-- **Push:** Firebase Spark (FCM HTTP v1) + Web Push VAPID
-- **OCR:** Gemini Flash (`gemini-3.5-flash-lite`)
+## Why Billio?
+
+Book distributors already send invoice photos over WhatsApp — where receipts get buried in chats, lost on phone switches, and offer no proof that a bookstore actually opened them. **Billio** replaces that chaos with a single React/TypeScript codebase running as both a **Vercel PWA (iOS/Web)** and a **self-updating Capacitor 6 Android APK**.
+
+- **Zero-mess archive:** Structured Order `#`, `₹` amount, date, summary, and photo linked forever in private storage.
+- **Proof of delivery:** Real-time `Seen` ratios with **1-tap `+91` WhatsApp nudges** for unread shops.
+- **Build once, update over the air:** Install `billio-latest.apk` once — future UI and feature updates pull automatically with rollback safety.
+
+---
+
+## Feature Showcase
+
+### Admin Desk (Mobile + Dedicated Desktop Shell)
+- **Desktop Layout (`lg:`+):** Persistent `248px` Emerald-Obsidian sidebar, Master-Detail dispatch feed with inline **Receipt Inspector**, two-column **Buyers & Zones** manager, side-by-side Receipt Focus, and centered **Edit** modal — while leaving mobile `100%` native-feeling.
+- **Accurate KPIs & Weekly Pulse:** Live Postgres RPC totals (`Dispatched Today ₹`, `This Month ₹`, `Total Sent`, `Active Buyers`, 7-day trend & open rate).
+- **Search, Filter & Export:** Search order `#`, `₹` amount, summary, or shop; filter `Unseen` or dynamic routes; paginate beyond 50; export formula-safe **UTF-8 CSV** (Excel `₹` compatible).
+- **Scan, OCR & PC ↔ Phone Relay:** Camera capture (`1200px` JPEG), desktop drag-and-drop & **`Ctrl+V` paste**, **QR Live Scan Relay** (Supabase Realtime), Gemini Flash OCR with animated laser scanner loop, 30-day duplicate `order_no` warning, and **Send & Scan Next**.
+- **Native Share-In:** Share invoice photos straight from WhatsApp or Gallery into Billio Scan (`ACTION_SEND` on Android APK with EXIF rotation + PWA `share_target`).
+
+### Bookstore Buyer Experience
+- **Instant Push Alerts:** Custom `_v2` Android tones (`billio_receipt.wav` chime for receipts, `billio_admin.mp3` soft ping for buyer requests), emerald `#22C55E` lock-screen accent, and cold-start deep linking.
+- **Offline Reading:** Last 20 receipt metadata rows + viewed receipt images cached locally (wiped automatically on sign-out).
+- **Share & Zoom:** Pinch / double-tap zoom, native Share Sheet (`@capacitor/share`), and unread app icon badge.
+- **Compact Android Home Screen Widgets:** Resizable **`Billio Compact (2×2)`** (half-width × ~1/3 screen) and **`Billio Strip (4×1)`** widgets with 1-tap `+ Scan` / `Open` deep links.
+
+### Security & Compliance
+- Hardened Supabase RLS (`protect_receipt_recipient_keys()` IDOR lock, `is_admin()` checks `status = 'approved'`, zone lock post-onboarding, 5 MB image-only bucket).
+- Vercel security headers (`CSP`, `HSTS`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`).
+- Android `allowBackup="false"`, `minSdkVersion 23`, `targetSdkVersion 35`, locked persistent keystore SHA-1.
+- DPDP Act 2023 ready **`/privacy`**, **`/terms`**, **Forgot Password**, and in-app **Delete Account**.
+
+---
+
+## Architecture & Stack
+
+| Layer | Technology |
+| :--- | :--- |
+| **Frontend** | Vite 6, React 18, TypeScript, Tailwind CSS 3, `Inter` typography (tabular numerals) |
+| **Mobile** | Capacitor 6 (`com.billio.app`), `@capgo/capacitor-updater@6`, `@capgo/capacitor-social-login@6.0.1`, `@capacitor/app`, `@capacitor/share`, `@capacitor/camera`, `@capacitor/filesystem`, `@capacitor/push-notifications` |
+| **Backend** | Supabase (`qzmlstmkwdciiootaljq`): Auth, Postgres + RLS, Private Storage, 6 Deno Edge Functions |
+| **Push & OCR** | Firebase Spark (FCM HTTP v1) + Web Push VAPID · Gemini Flash (`gemini-3.5-flash-lite`) |
+| **Hosting & CI** | Vercel (PWA + security headers) · GitHub Actions (manual APK build + automatic OTA web bundle) |
+
+---
+
+## Future Updates Guide (Zero APK Rebuild Needed!)
+
+`android-apk.yml` is locked to **manual-only (`workflow_dispatch`)**, so normal pushes to `main` are fast and never rebuild the APK.
+
+### How to Push a Web / UI / Feature Update (100% Zero-Touch OTA)
+1. **Just push your changes to `main`** (`git push origin main`).
+2. Vercel updates the Web/iOS PWA instantly in ~30s.
+3. GitHub Actions (`Build & Publish OTA Web Bundle`) automatically:
+   - Builds `billio-web-bundle.zip` tagged with `1.1.<run_number>`.
+   - Overwrites the permanent Release asset: `https://github.com/naazbook/billio-app/releases/download/ota-latest/billio-web-bundle.zip`.
+   - `PATCH`es `public.app_config` (`key = 'web_bundle'`) in Supabase automatically via `SUPABASE_SERVICE_ROLE_KEY`.
+4. Every installed Android APK automatically shows **`Pulling Billio v1.1.<n>...`**, downloads once, restarts cleanly, and rolls back automatically if a bundle ever fails to boot.
+
+> **One-time setup:** Add **`SUPABASE_SERVICE_ROLE_KEY`** to **GitHub → Repo → Settings → Secrets and variables → Actions** so the workflow can auto-bump `app_config.web_bundle`. No manual zip uploads or SQL ever needed again.
+
+### When DO You Need to Rebuild the APK?
+Only when modifying native Android code (`android/**`), permissions, widgets, or adding a Capacitor plugin:
+- Go to **GitHub → Actions → Build Android APK → Run workflow**.
+- It builds with your locked persistent SHA-1 and overwrites **`billio-latest.apk`** at the permanent Release URL automatically.
+
+---
+
+## Mandatory Production Settings Checklist
+
+- **Supabase Migrations (in order):** `0001_billio_schema.sql` → `0002_billio_upgrades.sql` → `0003_security_hardening.sql` → `0004_kpi_rpc.sql` → `0005_web_bundle_config.sql`.
+- **Supabase Edge Function Secrets:** `FIREBASE_SERVICE_ACCOUNT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `OCR_API_KEY`, `WEBHOOK_SECRET`.
+- **Edge Functions (deploy with `--no-verify-jwt`):** `ocr-extract`, `dispatch-receipt`, `notify-admin-signup`, `notify-buyer-approved`, `delete-account`, `unseen-digest`.
+- **DB Trigger & Digest:** `trg_notify_admin_signup` (`pg_net` + `x-webhook-secret`) and optional `pg_cron` job `billio-unseen-digest-6pm-ist` (`30 12 * * *` UTC).
+- **Google Cloud Console:** Android OAuth client (`com.billio.app`) locked to your persistent SHA-1 (`24:D6:12:2A:73:F4:8F:86:BA:DB:5C:CF:EE:DF:D5:2B:AB:12:F7:51`) and Firebase API key restricted to the same package + SHA-1.
+- **GitHub Actions Secrets:** `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_VAPID_PUBLIC_KEY`, `VITE_WHATSAPP_NUMBER`, `VITE_GOOGLE_WEB_CLIENT_ID`, `SUPABASE_SERVICE_ROLE_KEY` (for zero-touch OTA auto-bump), `ANDROID_DEBUG_KEYSTORE_B64`, and optional `GOOGLE_SERVICES_JSON`.
+
+---
 
 ## Local Development (`pnpm` only)
+
 ```powershell
 pnpm install
-cp .env.example .env.local   # fill VITE_* keys
+cp .env.example .env.local
 pnpm run dev
 pnpm run typecheck
 pnpm run build
 ```
 
-## Supabase Backend
-1. Migrations applied in order under `supabase/migrations/`:
-   - `0001_billio_schema.sql`
-   - `0002_billio_upgrades.sql`
-   - `0003_security_hardening.sql`
-   - `0004_kpi_rpc.sql`
-2. Edge Function secrets: `FIREBASE_SERVICE_ACCOUNT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `OCR_API_KEY`, `WEBHOOK_SECRET`.
-3. Deploy Edge Functions (`--no-verify-jwt`; Admin JWT & role/status enforced inside `_shared/auth.ts`):
-   ```powershell
-   pnpm dlx supabase functions deploy ocr-extract --no-verify-jwt --yes
-   pnpm dlx supabase functions deploy dispatch-receipt --no-verify-jwt --yes
-   pnpm dlx supabase functions deploy notify-admin-signup --no-verify-jwt --yes
-   pnpm dlx supabase functions deploy notify-buyer-approved --no-verify-jwt --yes
-   pnpm dlx supabase functions deploy delete-account --no-verify-jwt --yes
-   pnpm dlx supabase functions deploy unseen-digest --no-verify-jwt --yes
-   ```
-4. Sign-up notifications fire via the `trg_notify_admin_signup` DB trigger (`pg_net` + `x-webhook-secret`). Optional 6 PM IST digest runs via `pg_cron` (`30 12 * * *` UTC) targeting `unseen-digest`.
+---
 
-## Cloud Android APK Build (No Android Studio Needed)
-Every push to `main` touching `src/**`, `public/**`, `index.html`, `capacitor.config.ts`, `android/**`, or `.github/workflows/android-apk.yml` builds **`billio-debug-apk`** (`v1.1.0`) using the persistent keystore from `ANDROID_DEBUG_KEYSTORE_B64` (wired via `signingConfigs.debug` in `android/app/build.gradle`).
+## Tribute & Credits
 
-Required GitHub Actions Secrets: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_VAPID_PUBLIC_KEY`, `VITE_WHATSAPP_NUMBER`, `VITE_GOOGLE_WEB_CLIENT_ID`, `ANDROID_DEBUG_KEYSTORE_B64`, and optional `GOOGLE_SERVICES_JSON`.
+Built with care for **Naaz Book Store** — bringing calm, speed, and accountability to everyday book distribution.
+
+<p>
+  <strong>Designed &amp; Engineered by Arif</strong><br />
+  Independent Full-Stack &amp; Mobile Product Developer<br />
+  <a href="https://arif-dev.prsnlos.workers.dev/">🌐 Portfolio Website</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/lucifer-kj">💻 GitHub (@lucifer-kj)</a>
+</p>
+
+<sub>More architecture &amp; handoff notes live in <a href="AGENTS.md">AGENTS.md</a> and <a href="UPGRADE_PLAN.md">UPGRADE_PLAN.md</a>.</sub>

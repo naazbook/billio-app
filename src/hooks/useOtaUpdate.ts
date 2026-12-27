@@ -17,11 +17,22 @@ export type OtaStatus =
   | 'applying'
   | 'error';
 
+const APPLIED_OTA_KEY = 'billio_applied_ota_version';
 let readyNotified = false;
 
+function getCurrentEffectiveVersion(): string {
+  try {
+    const applied = localStorage.getItem(APPLIED_OTA_KEY)?.trim();
+    if (applied && compareVersions(applied, APP_VERSION) > 0) return applied;
+  } catch {
+    // ignore storage errors
+  }
+  return APP_VERSION;
+}
+
 /**
- * Self-hosted OTA updater for Capacitor 6 Android APK.
- * Checks app_config.web_bundle ({ version, url }), downloads the signed HTTPS dist.zip,
+ * Zero-touch self-hosted OTA updater for Capacitor 6 Android APK.
+ * Checks app_config.web_bundle ({ version, url }), downloads the HTTPS dist.zip,
  * shows live progress, and applies seamlessly with built-in rollback protection.
  */
 export function useOtaUpdate(autoCheck = true) {
@@ -30,6 +41,8 @@ export function useOtaUpdate(autoCheck = true) {
   const [message, setMessage] = useState<string | null>(null);
 
   const checkForUpdate = useCallback(async (manual = false) => {
+    const currentVer = getCurrentEffectiveVersion();
+
     if (!isSupabaseConfigured) {
       if (manual) {
         setStatus('up_to_date');
@@ -50,7 +63,7 @@ export function useOtaUpdate(autoCheck = true) {
 
       if (error || !data?.value) {
         setStatus('up_to_date');
-        setMessage(manual ? `You're on the latest version (v${APP_VERSION})` : null);
+        setMessage(manual ? `You're on the latest version (v${currentVer})` : null);
         return;
       }
 
@@ -59,7 +72,7 @@ export function useOtaUpdate(autoCheck = true) {
       const bundleUrl = (cfg.url || '').trim();
 
       const hasNewer =
-        Boolean(remoteVersion) && compareVersions(APP_VERSION, remoteVersion) < 0;
+        Boolean(remoteVersion) && compareVersions(currentVer, remoteVersion) < 0;
 
       // On Web/PWA, Service Worker auto-updates on reload
       if (!isNativeAndroid()) {
@@ -69,14 +82,14 @@ export function useOtaUpdate(autoCheck = true) {
           setMessage(`New version v${remoteVersion} available — refresh to apply`);
         } else {
           setStatus('up_to_date');
-          setMessage(manual ? `You're up to date (v${APP_VERSION})` : null);
+          setMessage(manual ? `You're up to date (v${currentVer})` : null);
         }
         return;
       }
 
       if (!hasNewer || !bundleUrl || !bundleUrl.startsWith('https://')) {
         setStatus('up_to_date');
-        setMessage(manual ? `You're up to date (v${APP_VERSION})` : null);
+        setMessage(manual ? `You're up to date (v${currentVer})` : null);
         return;
       }
 
@@ -88,6 +101,12 @@ export function useOtaUpdate(autoCheck = true) {
         url: bundleUrl,
         version: remoteVersion,
       });
+
+      try {
+        localStorage.setItem(APPLIED_OTA_KEY, remoteVersion);
+      } catch {
+        // ignore storage errors
+      }
 
       setStatus('applying');
       setMessage(`Applying v${remoteVersion} — restarting...`);
