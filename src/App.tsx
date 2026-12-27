@@ -1,6 +1,9 @@
-import { useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { App as CapApp } from '@capacitor/app';
+import { PushNotifications } from '@capacitor/push-notifications';
 import { Loader2 } from 'lucide-react';
+import { isNativeAndroid, isNativePlatform } from '@/lib/platform';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { AuthPage } from '@/pages/AuthPage';
 import { OnboardingPage } from '@/pages/OnboardingPage';
@@ -12,8 +15,34 @@ import { AdminBuyersPage } from '@/pages/AdminBuyersPage';
 import { BuyerHomePage } from '@/pages/BuyerHomePage';
 import { ReceiptFocusPage } from '@/pages/ReceiptFocusPage';
 import { ProfilePage } from '@/pages/ProfilePage';
+import { ScanRelayPage } from '@/pages/ScanRelayPage';
 import { SplashScreen } from '@/components/SplashScreen';
 import { PrototypePreviewPage } from '@/pages/PrototypePreviewPage';
+
+const POST_AUTH_KEY = 'billio_post_auth_path';
+
+function savePostAuthPath(pathname: string, search: string): void {
+  const full = `${pathname}${search}`;
+  // Only store safe same-origin relative paths (never open redirects or root/auth)
+  if (full.startsWith('/') && !full.startsWith('//') && full !== '/' && !full.startsWith('/join')) {
+    try {
+      sessionStorage.setItem(POST_AUTH_KEY, full);
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
+function consumePostAuthPath(): string | null {
+  try {
+    const val = sessionStorage.getItem(POST_AUTH_KEY);
+    if (val) sessionStorage.removeItem(POST_AUTH_KEY);
+    if (val && val.startsWith('/') && !val.startsWith('//')) return val;
+  } catch {
+    // ignore
+  }
+  return null;
+}
 
 function LoadingScreen() {
   return (
@@ -51,7 +80,23 @@ function ProfileErrorScreen({ message }: { message: string }) {
 
 function RootGate() {
   const { user, profile, profileError, loading } = useAuth();
+  const navigate = useNavigate();
   const [editingShop, setEditingShop] = useState(false);
+
+  const canResume = Boolean(
+    user &&
+      profile &&
+      !profileError &&
+      (profile.role === 'admin' || (profile.shop_name && profile.zone && profile.status === 'approved'))
+  );
+
+  useEffect(() => {
+    if (!canResume) return;
+    const saved = consumePostAuthPath();
+    if (saved) {
+      navigate(saved, { replace: true });
+    }
+  }, [canResume, navigate]);
 
   if (loading) return <LoadingScreen />;
   if (!user) return <AuthPage />;
@@ -80,6 +125,13 @@ function ProtectedRoute({
   requireAdmin?: boolean;
 }) {
   const { user, profile, loading } = useAuth();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (!loading && !user) {
+      savePostAuthPath(location.pathname, location.search);
+    }
+  }, [loading, user, location.pathname, location.search]);
 
   if (loading) return <LoadingScreen />;
   if (!user) return <Navigate to="/" replace />;
@@ -95,11 +147,83 @@ function ProtectedRoute({
   return <>{children}</>;
 }
 
+function DeepLinkListener() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!isNativePlatform()) return;
+    let removeListener: (() => void) | undefined;
+
+    void CapApp.addListener('appUrlOpen', ({ url }) => {
+      try {
+        if (!url.startsWith('billio://')) return;
+        const parsed = new URL(url);
+        const path = `/${parsed.host}${parsed.pathname}${parsed.search}`.replace(/\/+/g, '/');
+        if (path.startsWith('/') && path.length > 1) {
+          navigate(path);
+        }
+      } catch {
+        // ignore malformed deep links
+      }
+    }).then((handle) => {
+      removeListener = () => {
+        void handle.remove();
+      };
+    });
+
+    return () => {
+      if (removeListener) removeListener();
+    };
+  }, [navigate]);
+
+  // Global cold-start & background notification tap routing on Android
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+    let removePushListener: (() => void) | undefined;
+
+    void PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
+      const data = action.notification.data as { url?: string; deep_link?: string } | undefined;
+      const target = data?.url;
+      if (target && target.startsWith('/') && !target.startsWith('//')) {
+        navigate(target);
+      }
+    }).then((handle) => {
+      removePushListener = () => {
+        void handle.remove();
+      };
+    });
+
+    return () => {
+      if (removePushListener) removePushListener();
+    };
+  }, [navigate]);
+
+  // Native Android ACTION_SEND share-in listener (cold start + warm start)
+  useEffect(() => {
+    const win = window as Window & { __BILLIO_SHARED_IMAGE__?: string };
+
+    const handleNativeShare = () => {
+      if (win.__BILLIO_SHARED_IMAGE__) {
+        navigate('/admin/scan?native_share=1');
+      }
+    };
+
+    if (win.__BILLIO_SHARED_IMAGE__) {
+      handleNativeShare();
+    }
+    window.addEventListener('billio-native-share', handleNativeShare);
+    return () => window.removeEventListener('billio-native-share', handleNativeShare);
+  }, [navigate]);
+
+  return null;
+}
+
 export function App() {
   return (
     <AuthProvider>
       <SplashScreen />
       <BrowserRouter>
+        <DeepLinkListener />
         <Routes>
           <Route path="/join" element={<JoinPage />} />
           <Route path="/preview" element={<PrototypePreviewPage />} />
@@ -127,6 +251,14 @@ export function App() {
             element={
               <ProtectedRoute requireAdmin>
                 <AdminBuyersPage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/scan-relay/:sessionId"
+            element={
+              <ProtectedRoute requireAdmin>
+                <ScanRelayPage />
               </ProtectedRoute>
             }
           />

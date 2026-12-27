@@ -9,6 +9,18 @@ function encodeBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+function parseNumericAmount(raw: string): number | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .replace(/\/-+$/g, '')
+    .replace(/[^0-9.,-]/g, '')
+    .replace(/,/g, '')
+    .trim();
+  if (!cleaned) return null;
+  const num = Number.parseFloat(cleaned);
+  return Number.isFinite(num) && num >= 0 ? Math.round(num * 100) / 100 : null;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -39,12 +51,14 @@ Deno.serve(async (req) => {
     const base64Image = encodeBase64(bytes);
     const mimeType = blob.type || 'image/jpeg';
 
-    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(ocrApiKey)}`;
+    const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(ocrApiKey)}`;
 
     const prompt =
-      'Extract receipt fields for a book distributor invoice/receipt. Return strict JSON with keys: ' +
+      'Extract receipt fields for an Indian book distributor invoice/receipt. Return strict JSON with keys: ' +
       '"order_no" (string, invoice or order number, empty if missing), ' +
-      '"amount" (string, total amount with currency symbol if visible, empty if missing), ' +
+      '"amount" (string, total amount with ₹ or visible currency symbol, empty if missing), ' +
+      '"amount_numeric" (number or null, plain decimal total without commas/symbols, null if missing), ' +
+      '"receipt_date" (string, YYYY-MM-DD invoice date if visible, empty if missing), ' +
       '"summary_text" (string, short 1-line summary of books/items/quantity, max 120 chars).';
 
     const aiRes = await fetch(geminiUrl, {
@@ -71,6 +85,8 @@ Deno.serve(async (req) => {
             properties: {
               order_no: { type: 'STRING' },
               amount: { type: 'STRING' },
+              amount_numeric: { type: 'NUMBER', nullable: true },
+              receipt_date: { type: 'STRING' },
               summary_text: { type: 'STRING' },
             },
             required: ['order_no', 'amount', 'summary_text'],
@@ -90,12 +106,26 @@ Deno.serve(async (req) => {
     const parsed = JSON.parse(rawText) as {
       order_no?: string;
       amount?: string;
+      amount_numeric?: number | null;
+      receipt_date?: string;
       summary_text?: string;
     };
 
+    const amountStr = parsed.amount ?? '';
+    const amountNum =
+      typeof parsed.amount_numeric === 'number' && Number.isFinite(parsed.amount_numeric)
+        ? Math.round(parsed.amount_numeric * 100) / 100
+        : parseNumericAmount(amountStr);
+    const dateStr =
+      parsed.receipt_date && /^\d{4}-\d{2}-\d{2}$/.test(parsed.receipt_date.trim())
+        ? parsed.receipt_date.trim()
+        : '';
+
     return jsonResponse({
       order_no: parsed.order_no ?? '',
-      amount: parsed.amount ?? '',
+      amount: amountStr,
+      amount_numeric: amountNum,
+      receipt_date: dateStr,
       summary_text: parsed.summary_text ?? '',
     });
   } catch (err) {

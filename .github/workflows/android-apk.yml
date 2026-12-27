@@ -47,7 +47,7 @@ jobs:
           VITE_VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY }}
           VITE_WHATSAPP_NUMBER: ${{ secrets.VITE_WHATSAPP_NUMBER }}
           VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.VITE_GOOGLE_WEB_CLIENT_ID }}
-          VITE_APP_VERSION: '1.0.0'
+          VITE_APP_VERSION: '1.1.0'
         run: pnpm run build
 
       - name: Sync Capacitor Android

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, Search, MapPin, ChevronRight, ReceiptText, RefreshCw } from 'lucide-react';
+import { Bell, Search, MapPin, ChevronRight, ReceiptText, RefreshCw, WifiOff } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ApkUpdateBanner } from '@/components/ApkUpdateBanner';
 import { FloatingDock } from '@/components/FloatingDock';
@@ -7,9 +7,10 @@ import { ObsidianArcs } from '@/components/ObsidianArcs';
 import { useAuth } from '@/context/AuthContext';
 import { usePullToRefresh } from '@/hooks/useGestures';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
-import { createReceiptSignedUrl, isSupabaseConfigured, supabase } from '@/lib/supabase';
+import { loadBuyerFeedCache, saveBuyerFeedCache } from '@/lib/offlineCache';
+import { createReceiptSignedUrls, isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { formatRelativeTime, padTwo, triggerHaptic } from '@/lib/platform';
-import type { BuyerReceiptItem } from '@/types/billio';
+import { formatInr, updateAppBadge, type BuyerReceiptItem } from '@/types/billio';
 
 export function BuyerHomePage() {
   const { profile, user } = useAuth();
@@ -21,6 +22,7 @@ export function BuyerHomePage() {
   const [receipts, setReceipts] = useState<BuyerReceiptItem[]>([]);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(true);
+  const [offlineMode, setOfflineMode] = useState(false);
 
   const loadFeed = useCallback(async () => {
     if (!isSupabaseConfigured || !user?.id) {
@@ -29,36 +31,46 @@ export function BuyerHomePage() {
     }
 
     try {
-      const { data: rows } = await supabase
+      const { data: rows, error } = await supabase
         .from('receipt_recipients')
         .select('id, read_at, receipt:receipts(*)')
         .eq('user_id', user.id)
         .order('id', { ascending: false });
 
-      const mapped = await Promise.all(
-        (rows ?? [])
-          .filter((r) => Boolean(r.receipt))
-          .map(async (r) => {
-            const rec = r.receipt as unknown as BuyerReceiptItem;
-            const signedUrl = await createReceiptSignedUrl(rec.image_path, 1800);
-            return {
-              ...rec,
-              recipient_row_id: r.id,
-              read_at: r.read_at,
-              signed_url: signedUrl,
-            } satisfies BuyerReceiptItem;
-          })
-      );
+      if (error) throw error;
+
+      const validRows = (rows ?? []).filter((r) => Boolean(r.receipt));
+      const paths = validRows.map((r) => (r.receipt as unknown as BuyerReceiptItem).image_path);
+      const signedMap = await createReceiptSignedUrls(paths, 1800);
+
+      const mapped: BuyerReceiptItem[] = validRows.map((r) => {
+        const rec = r.receipt as unknown as BuyerReceiptItem;
+        return {
+          ...rec,
+          recipient_row_id: r.id,
+          read_at: r.read_at,
+          signed_url: signedMap.get(rec.image_path) ?? null,
+        };
+      });
 
       mapped.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
       setReceipts(mapped);
+      setOfflineMode(false);
+      saveBuyerFeedCache(user.id, mapped);
+      updateAppBadge(mapped.filter((r) => !r.read_at).length);
+    } catch {
+      const cached = loadBuyerFeedCache(user.id);
+      if (cached.length > 0) {
+        setReceipts(cached);
+        setOfflineMode(true);
+      }
     } finally {
       setLoading(false);
     }
   }, [user?.id]);
 
   useEffect(() => {
-    loadFeed();
+    void loadFeed();
   }, [loadFeed]);
 
   const { pullY, refreshing, handlers } = usePullToRefresh(loadFeed);
@@ -83,16 +95,28 @@ export function BuyerHomePage() {
     >
       <ApkUpdateBanner />
 
-      {/* Top Emerald-Obsidian Rounded Card inside Crisp White Frame */}
+      {/* Top Emerald-Obsidian Rounded Card (Figma U07 Match) */}
       <div className="px-2 pt-2 safe-top">
         <header className="obsidian-emerald-card obsidian-ring relative overflow-hidden rounded-[40px] px-6 pt-5 pb-6 text-white shadow-[0_20px_50px_rgba(0,0,0,0.24)]">
           <ObsidianArcs />
 
           <div className="relative z-10 flex items-start justify-between gap-3">
             <div>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#22C55E]/25 bg-[#22C55E]/10 px-2.5 py-1 text-[11px] font-medium text-[#D1FADF]">
-                <MapPin className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
-                <span>{profile?.zone || 'General Zone'}</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#22C55E]/25 bg-[#22C55E]/10 px-2.5 py-1 text-[11px] font-medium text-[#D1FADF]">
+                  <MapPin className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
+                  <span>{profile?.zone || 'General Zone'}</span>
+                </span>
+                <span className="tabular-mono inline-flex items-center gap-1 rounded-full border border-[#22C55E]/25 bg-[#141417]/80 px-2.5 py-1 text-[10px] font-semibold text-[#4ADE80]">
+                  {offlineMode ? (
+                    <>
+                      <WifiOff className="h-3 w-3" strokeWidth={1.75} />
+                      Offline copy
+                    </>
+                  ) : (
+                    <>● Offline ready</>
+                  )}
+                </span>
               </div>
               <h1 className="mt-2.5 text-2xl font-semibold tracking-[-0.02em]">
                 {profile?.shop_name || profile?.full_name || 'Your Bookstore'}
@@ -125,7 +149,7 @@ export function BuyerHomePage() {
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search order #, amount, or books..."
+              placeholder="Search order #, ₹ amount, or books..."
               className="obsidian-ring w-full rounded-full bg-white/[0.06] py-3 pl-10 pr-4 text-sm text-white placeholder-zinc-400 outline-none focus:border-white/35"
             />
           </div>
@@ -242,7 +266,7 @@ export function BuyerHomePage() {
                           unread ? 'text-[#4ADE80]' : 'text-[#111111]'
                         }`}
                       >
-                        {item.amount || '—'}
+                        {item.amount || (item.amount_numeric != null ? formatInr(item.amount_numeric) : '—')}
                       </span>
                     </div>
                     <p

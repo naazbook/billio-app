@@ -1,50 +1,54 @@
-# Billio — Zero-VPS Receipt & Dispatch App
+# Billio — Receipt & Dispatch App
 
-Lightweight, $0-cost receipt and update distribution app for book distributors. Single React/TypeScript codebase deploying simultaneously as an installable iOS PWA and a native Android APK.
+Zero-VPS, $0-cost receipt and update distribution app for book distributors. Single React/TypeScript codebase deploying simultaneously as an **installable PWA (iOS/Web on Vercel)** and a **native Android APK (Capacitor 6, cloud-built via GitHub Actions)**.
 
-## Quick Setup
+- **AI/Developer Context:** See [AGENTS.md](AGENTS.md) for the compact single-source-of-truth architecture and resolved gotchas.
+- **Live Web/PWA:** `https://billio-app.vercel.app` (interactive mock preview: `/preview`, smart install page: `/join`)
+- **Figma Design System & Prototype:** [Billio — Design System & Screens](https://www.figma.com/design/UyO547Awxe40XohwoaPQlE)
 
-### 1. Frontend Environment
-```bash
+## Stack
+- **Frontend:** Vite + React 18 + TypeScript + Tailwind CSS + `vite-plugin-pwa`
+- **Mobile:** Capacitor 6 (`com.billio.app`) + `@capgo/capacitor-social-login@6.0.1`
+- **Backend:** Supabase (Auth, Postgres + RLS, Private Storage, Deno Edge Functions)
+- **Push:** Firebase Spark (FCM HTTP v1 for Android) + Web Push VAPID (iOS PWA)
+- **OCR:** Gemini Flash (`gemini-3.5-flash-lite`) via Admin-only Edge Function
+
+## Local Development (`pnpm` only)
+```powershell
 pnpm install
-cp .env.example .env.local
-```
-Fill in `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_VAPID_PUBLIC_KEY`, and `VITE_WHATSAPP_NUMBER`.
-
-### 2. Supabase Backend
-1. Run `supabase/migrations/0001_billio_schema.sql` in the Supabase SQL Editor.
-2. Promote your first account to Admin after signing in with Google:
-   ```sql
-   update public.profiles set role = 'admin', status = 'approved' where email = 'you@example.com';
-   ```
-3. Set Edge Function secrets:
-   ```bash
-   supabase secrets set FIREBASE_SERVICE_ACCOUNT='...'
-   supabase secrets set VAPID_PUBLIC_KEY='...'
-   supabase secrets set VAPID_PRIVATE_KEY='...'
-   supabase secrets set VAPID_SUBJECT='mailto:admin@billio.app'
-   supabase secrets set OCR_API_KEY='...'
-   ```
-4. Deploy Edge Functions:
-   ```bash
-   supabase functions deploy ocr-extract
-   supabase functions deploy dispatch-receipt
-   supabase functions deploy notify-admin-signup --no-verify-jwt
-   ```
-5. Create a Database Webhook in Supabase (`profiles` -> `INSERT`) pointing to `notify-admin-signup`.
-
-### 3. Build Web / iOS PWA
-```bash
+cp .env.example .env.local   # fill VITE_* keys
+pnpm run dev
 pnpm run typecheck
 pnpm run build
 ```
-Deploy `dist/` to Cloudflare Pages or Vercel. Share `https://your-domain.com/join`.
 
-### 4. Build Android APK (Capacitor)
-```bash
-pnpm run build
-pnpm exec cap add android
-pnpm exec cap sync android
-pnpm exec cap open android
-```
-Place `google-services.json` from Firebase Spark into `android/app/` before building the signed APK in Android Studio. Update `app_config.android_version` in Supabase whenever you release a new APK.
+## Supabase Backend Setup
+1. Run `supabase/migrations/0001_billio_schema.sql` in the SQL Editor (includes tables, enums, triggers, RLS, explicit `GRANT`s, and private `receipt-images` bucket).
+2. Promote your Admin account after first sign-in:
+   ```sql
+   update public.profiles
+   set role = 'admin', status = 'approved'
+   where lower(email) = lower('YOUR_ADMIN_EMAIL@gmail.com')
+   returning id, email, role, status;
+   ```
+3. Set Edge Function secrets (`FIREBASE_SERVICE_ACCOUNT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `OCR_API_KEY`).
+4. Deploy Edge Functions (with `--no-verify-jwt`; Admin JWT & role are enforced inside `supabase/functions/_shared/auth.ts`):
+   ```powershell
+   pnpm dlx supabase functions deploy ocr-extract --no-verify-jwt
+   pnpm dlx supabase functions deploy dispatch-receipt --no-verify-jwt
+   pnpm dlx supabase functions deploy notify-admin-signup --no-verify-jwt
+   ```
+5. Create a Database Webhook (`profiles` → `INSERT`) targeting `notify-admin-signup`.
+6. Update `app_config.android_version.apk_url` once your release APK is hosted.
+
+## Cloud Android APK Build (No Android Studio Needed)
+Every push to `main` triggers `.github/workflows/android-apk.yml`, which builds `app-debug.apk` in the cloud, prints its exact signing SHA-1 in the log, and uploads **`billio-debug-apk`** as a downloadable Artifact under **Actions**.
+
+Required GitHub Actions Secrets:
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_PUBLISHABLE_KEY`
+- `VITE_VAPID_PUBLIC_KEY`
+- `VITE_WHATSAPP_NUMBER`
+- `VITE_GOOGLE_WEB_CLIENT_ID` *(Web application Client ID only — never the Client Secret)*
+- `GOOGLE_SERVICES_JSON` *(optional if committed in private repo)*
+- `ANDROID_DEBUG_KEYSTORE_B64` *(optional persistent keystore)*

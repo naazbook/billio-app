@@ -4,7 +4,8 @@ declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null }>;
 };
 
-const CACHE_NAME = 'billio-shell-v1';
+const CACHE_NAME = 'billio-shell-v2';
+const SHARE_CACHE_NAME = 'billio-share-tmp';
 const precacheEntries = self.__WB_MANIFEST ?? [];
 
 self.addEventListener('install', (event) => {
@@ -24,7 +25,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key !== CACHE_NAME && key !== 'billio-receipt-images-v1' && key !== SHARE_CACHE_NAME)
           .map((key) => caches.delete(key))
       )
     )
@@ -34,9 +35,33 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  const url = new URL(request.url);
+
+  // Handle PWA Web Share Target POST before Vercel static host returns 405
+  if (request.method === 'POST' && url.origin === self.location.origin && url.pathname === '/share-target') {
+    event.respondWith(
+      (async () => {
+        try {
+          const formData = await request.formData();
+          const image = formData.get('image');
+          if (image instanceof File) {
+            const cache = await caches.open(SHARE_CACHE_NAME);
+            await cache.put(
+              new Request('/__shared-image'),
+              new Response(image, { headers: { 'Content-Type': image.type || 'image/jpeg' } })
+            );
+          }
+        } catch {
+          // fall through to redirect cleanly
+        }
+        return Response.redirect('/admin/scan?shared=1', 303);
+      })()
+    );
+    return;
+  }
+
   if (request.method !== 'GET') return;
 
-  const url = new URL(request.url);
   // Skip cross-origin API calls (Supabase / Google / FCM)
   if (url.origin !== self.location.origin) return;
 
@@ -65,7 +90,7 @@ self.addEventListener('fetch', (event) => {
 
 // Web Push notification handler (iOS Safari PWA + desktop browsers)
 self.addEventListener('push', (event) => {
-  let payload: { title?: string; body?: string; url?: string; tag?: string } = {};
+  let payload: { title?: string; body?: string; url?: string; tag?: string; badgeCount?: number } = {};
   if (event.data) {
     try {
       payload = event.data.json();
@@ -75,15 +100,25 @@ self.addEventListener('push', (event) => {
   }
 
   const title = payload.title ?? 'Billio';
-  const options: NotificationOptions = {
+  const options: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
     body: payload.body ?? 'New update available',
-    icon: '/billio-mark.svg',
-    badge: '/favicon.svg',
+    icon: '/pwa-icon-192.png',
+    badge: '/pwa-icon-192.png',
     tag: payload.tag ?? 'billio-notification',
+    renotify: true,
+    vibrate: [120, 40, 120],
     data: { url: payload.url ?? '/' },
   };
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil(
+    (async () => {
+      await self.registration.showNotification(title, options);
+      const nav = self.navigator as Navigator & { setAppBadge?: (c?: number) => Promise<void> };
+      if (typeof payload.badgeCount === 'number' && typeof nav.setAppBadge === 'function') {
+        await nav.setAppBadge(payload.badgeCount).catch(() => {});
+      }
+    })()
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

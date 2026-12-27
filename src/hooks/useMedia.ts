@@ -1,5 +1,6 @@
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { compressImageFile, isNativeAndroid, isNativePlatform } from '@/lib/platform';
 
 export interface CapturedReceipt {
@@ -100,4 +101,63 @@ export async function saveImageToGallery(url: string, filename: string): Promise
   a.remove();
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
   return 'downloaded';
+}
+
+/**
+ * Share a receipt photo + caption via native Android Share sheet (@capacitor/share),
+ * falling back to Web Share API or clipboard copy on web / iOS PWA.
+ */
+export async function shareReceiptImage(
+  url: string,
+  filename: string,
+  caption: string,
+  shareUrl: string
+): Promise<'shared' | 'copied' | 'cancelled'> {
+  if (isNativeAndroid()) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Unable to fetch receipt image');
+    const blob = await response.blob();
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result);
+        resolve(result.includes(',') ? result.split(',')[1] : result);
+      };
+      reader.onerror = () => reject(new Error('Failed to encode image'));
+      reader.readAsDataURL(blob);
+    });
+
+    const written = await Filesystem.writeFile({
+      path: filename,
+      data: base64,
+      directory: Directory.Cache,
+      recursive: true,
+    });
+
+    await Share.share({
+      title: caption,
+      text: caption,
+      files: [written.uri],
+      dialogTitle: 'Share Receipt',
+    });
+    return 'shared';
+  }
+
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      const file = new File([blob], filename, { type: 'image/jpeg' });
+      if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+        await navigator.share({ title: caption, text: caption, files: [file] });
+      } else {
+        await navigator.share({ title: caption, text: caption, url: shareUrl });
+      }
+      return 'shared';
+    }
+    await navigator.clipboard.writeText(`${caption}\n${shareUrl}`);
+    return 'copied';
+  } catch {
+    return 'cancelled';
+  }
 }

@@ -10,12 +10,17 @@ export function SplashScreen() {
     return !sessionStorage.getItem(SESSION_KEY);
   });
   const [fading, setFading] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
 
   const dismiss = () => {
     if (fading) return;
-    sessionStorage.setItem(SESSION_KEY, '1');
+    try {
+      sessionStorage.setItem(SESSION_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
     setFading(true);
-    setTimeout(() => setVisible(false), 320);
+    setTimeout(() => setVisible(false), 300);
   };
 
   useEffect(() => {
@@ -31,22 +36,31 @@ export function SplashScreen() {
     <div
       onClick={dismiss}
       role="presentation"
-      className={`obsidian-emerald-card fixed inset-0 z-[100] flex items-center justify-center transition-opacity duration-300 ${
+      className={`obsidian-emerald-card fixed inset-0 z-[100] flex items-center justify-center transition-opacity duration-300 ease-out ${
         fading ? 'pointer-events-none opacity-0' : 'opacity-100'
       }`}
     >
       <ObsidianArcs />
+      <img
+        src="/billio-splash-2732.png"
+        alt="Billio"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover sm:mx-auto sm:max-w-md sm:rounded-[40px]"
+      />
       <video
         src="/billio-splash-transition.mp4"
         poster="/billio-splash-2732.png"
         autoPlay
         muted
         playsInline
+        preload="auto"
+        onCanPlay={() => setVideoReady(true)}
         onEnded={dismiss}
         onError={dismiss}
-        className="relative z-10 h-full w-full object-cover sm:max-w-md sm:rounded-[40px]"
+        className={`relative z-10 h-full w-full object-cover transition-opacity duration-200 sm:max-w-md sm:rounded-[40px] ${
+          videoReady ? 'opacity-100' : 'opacity-0'
+        }`}
       />
-      <span className="tabular-mono pointer-events-none absolute bottom-8 z-20 rounded-full bg-white/10 px-3 py-1 text-[10px] uppercase tracking-widest text-zinc-300 safe-bottom">
+      <span className="tabular-mono pointer-events-none absolute bottom-8 z-20 rounded-full bg-white/10 px-3 py-1 text-[10px] uppercase tracking-widest text-zinc-300 backdrop-blur-sm safe-bottom">
         Tap to skip
       </span>
     </div>

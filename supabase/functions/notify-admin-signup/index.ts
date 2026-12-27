@@ -8,6 +8,7 @@ interface WebhookPayload {
     id?: string;
     full_name?: string;
     shop_name?: string;
+    zone?: string;
     email?: string;
     role?: string;
   };
@@ -48,18 +49,24 @@ Deno.serve(async (req) => {
 
     const { data: devices } = await adminClient
       .from('user_devices')
-      .select('platform, push_token')
+      .select('id, platform, push_token')
       .in('user_id', adminIds);
 
-    const name = record.full_name || record.email || 'New buyer';
-    const shop = record.shop_name || 'Pending shop info';
+    const shop = record.shop_name || record.full_name || record.email || 'New buyer';
+    const zonePart = record.zone ? ` (${record.zone})` : '';
 
-    const pushResult = await sendPushToDevices(devices ?? [], {
-      title: 'New Buyer Signup',
-      body: `New signup: ${name} (${shop}) — Tap to approve.`,
-      url: '/admin/buyers',
-      tag: `signup-${record.id ?? Date.now()}`,
-    });
+    const pushResult = await sendPushToDevices(
+      devices ?? [],
+      {
+        title: 'New Buyer Request',
+        body: `${shop}${zonePart} wants access — Tap to review.`,
+        url: '/admin/buyers?tab=pending',
+        tag: `signup-${record.id ?? Date.now()}`,
+        channelId: 'billio_admin',
+        priority: 'HIGH',
+      },
+      adminClient
+    );
 
     return jsonResponse({ notified: true, push: pushResult });
   } catch (err) {

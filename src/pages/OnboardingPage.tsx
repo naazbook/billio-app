@@ -1,16 +1,27 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Store, MapPin, Phone, ArrowRight } from 'lucide-react';
 import { BillioLogo } from '@/components/BillioLogo';
 import { useAuth } from '@/context/AuthContext';
+import { fetchZonesConfig } from '@/lib/supabase';
 import { DEFAULT_ZONES } from '@/types/billio';
 
 export function OnboardingPage() {
   const { profile, updateOnboarding } = useAuth();
+  const [zones, setZones] = useState<string[]>([...DEFAULT_ZONES]);
   const [shopName, setShopName] = useState(profile?.shop_name ?? '');
   const [zone, setZone] = useState(profile?.zone ?? DEFAULT_ZONES[0]);
   const [phone, setPhone] = useState(profile?.phone ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void fetchZonesConfig().then((loaded) => {
+      if (loaded.length > 0) {
+        setZones(loaded);
+        if (!profile?.zone) setZone(loaded[0]);
+      }
+    });
+  }, [profile?.zone]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -66,7 +77,7 @@ export function OnboardingPage() {
               Delivery Zone *
             </label>
             <div className="flex flex-wrap gap-2">
-              {DEFAULT_ZONES.map((z) => (
+              {zones.map((z) => (
                 <button
                   key={z}
                   type="button"
@@ -92,7 +103,7 @@ export function OnboardingPage() {
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="+1 555 010 2030"
+              placeholder="+91 98765 43210"
               className="tabular-mono w-full rounded-2xl bg-[#F4F4F5] px-4 py-3.5 text-sm text-[#111111] outline-none ring-1 ring-transparent focus:ring-[#09090B]"
             />
           </div>

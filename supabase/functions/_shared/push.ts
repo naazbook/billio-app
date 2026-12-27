@@ -1,4 +1,5 @@
 import webpush from 'npm:web-push@3.6.7';
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 interface ServiceAccount {
   project_id: string;
@@ -11,6 +12,15 @@ export interface PushPayload {
   body: string;
   url: string;
   tag?: string;
+  channelId?: 'billio_receipts' | 'billio_admin';
+  priority?: 'HIGH' | 'NORMAL';
+  badgeCount?: number;
+}
+
+interface DeviceRow {
+  id?: string;
+  platform: 'android' | 'ios_pwa';
+  push_token: unknown;
 }
 
 function base64UrlEncode(input: Uint8Array | string): string {
@@ -78,18 +88,34 @@ async function getFcmAccessToken(sa: ServiceAccount): Promise<string> {
 }
 
 export async function sendPushToDevices(
-  devices: Array<{ platform: 'android' | 'ios_pwa'; push_token: unknown }>,
-  payload: PushPayload
-): Promise<{ sent: number; failed: number }> {
+  devices: DeviceRow[],
+  payload: PushPayload,
+  adminClient?: SupabaseClient
+): Promise<{ sent: number; failed: number; pruned: number; errors: string[] }> {
   let sent = 0;
   let failed = 0;
+  let pruned = 0;
+  const errors: string[] = [];
+  const staleIds: string[] = [];
 
-  const fcmDevices = devices.filter((d) => d.platform === 'android' && typeof d.push_token === 'string');
-  const webDevices = devices.filter((d) => d.platform === 'ios_pwa' && typeof d.push_token === 'object' && d.push_token !== null);
+  const channelId = payload.channelId ?? 'billio_receipts';
+  const priority = payload.priority ?? 'HIGH';
+  const cleanPath = payload.url.startsWith('/') ? payload.url : `/${payload.url}`;
+  const deepLink = `billio://${cleanPath.replace(/^\/+/, '')}`;
+
+  const fcmDevices = devices.filter(
+    (d) => d.platform === 'android' && typeof d.push_token === 'string' && d.push_token.length > 0
+  );
+  const webDevices = devices.filter(
+    (d) => d.platform === 'ios_pwa' && typeof d.push_token === 'object' && d.push_token !== null
+  );
 
   // 1. Android FCM HTTP v1
   const saRaw = Deno.env.get('FIREBASE_SERVICE_ACCOUNT');
-  if (saRaw && fcmDevices.length > 0) {
+  if (!saRaw && fcmDevices.length > 0) {
+    failed += fcmDevices.length;
+    errors.push('FIREBASE_SERVICE_ACCOUNT secret is missing');
+  } else if (saRaw && fcmDevices.length > 0) {
     try {
       const sa = JSON.parse(saRaw) as ServiceAccount;
       const accessToken = await getFcmAccessToken(sa);
@@ -111,50 +137,110 @@ export async function sendPushToDevices(
                   body: payload.body,
                 },
                 data: {
-                  url: payload.url,
+                  url: cleanPath,
+                  deep_link: deepLink,
+                  tag: payload.tag ?? 'billio-notification',
                 },
                 android: {
-                  priority: 'HIGH',
+                  priority,
                   notification: {
-                    channel_id: 'billio_receipts',
+                    channel_id: channelId,
                     sound: 'default',
+                    color: '#22C55E',
+                    tag: payload.tag ?? 'billio-notification',
+                    default_vibrate_timings: true,
+                    ...(typeof payload.badgeCount === 'number'
+                      ? { notification_count: payload.badgeCount }
+                      : {}),
                   },
                 },
               },
             }),
           });
-          if (res.ok) sent++;
-          else failed++;
+
+          if (res.ok) {
+            sent++;
+          } else {
+            failed++;
+            const errText = await res.text();
+            let reason = `FCM ${res.status}`;
+            try {
+              const parsed = JSON.parse(errText) as {
+                error?: { status?: string; message?: string; details?: Array<{ errorCode?: string }> };
+              };
+              const fcmCode =
+                parsed.error?.details?.find((d) => d.errorCode)?.errorCode ??
+                parsed.error?.status ??
+                '';
+              reason = `FCM ${res.status}${fcmCode ? ` ${fcmCode}` : ''}: ${parsed.error?.message ?? errText.slice(0, 140)}`;
+
+              // Automatically prune permanently dead / unregistered tokens
+              if (
+                device.id &&
+                (fcmCode === 'UNREGISTERED' ||
+                  fcmCode === 'INVALID_ARGUMENT' ||
+                  fcmCode === 'SENDER_ID_MISMATCH')
+              ) {
+                staleIds.push(device.id);
+              }
+            } catch {
+              reason = `FCM ${res.status}: ${errText.slice(0, 140)}`;
+            }
+            errors.push(reason);
+          }
         })
       );
     } catch (err) {
-      console.error('FCM dispatch error:', err);
       failed += fcmDevices.length;
+      errors.push(`FCM auth/config error: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
-  // 2. iOS PWA Web Push (VAPID)
+  // 2. iOS PWA / Web Push (VAPID)
   const vapidPublic = Deno.env.get('VAPID_PUBLIC_KEY');
   const vapidPrivate = Deno.env.get('VAPID_PRIVATE_KEY');
   const vapidSubject = Deno.env.get('VAPID_SUBJECT') ?? 'mailto:admin@billio.app';
 
-  if (vapidPublic && vapidPrivate && webDevices.length > 0) {
+  if ((!vapidPublic || !vapidPrivate) && webDevices.length > 0) {
+    failed += webDevices.length;
+    errors.push('VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY secret is missing');
+  } else if (vapidPublic && vapidPrivate && webDevices.length > 0) {
     webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
     await Promise.allSettled(
       webDevices.map(async (device) => {
         try {
           await webpush.sendNotification(
             device.push_token as webpush.PushSubscription,
-            JSON.stringify(payload)
+            JSON.stringify({
+              title: payload.title,
+              body: payload.body,
+              url: cleanPath,
+              tag: payload.tag ?? 'billio-notification',
+              badgeCount: payload.badgeCount,
+            })
           );
           sent++;
         } catch (err) {
-          console.error('Web Push error:', err);
           failed++;
+          const statusCode = (err as { statusCode?: number }).statusCode;
+          const msg = err instanceof Error ? err.message : String(err);
+          errors.push(`WebPush${statusCode ? ` ${statusCode}` : ''}: ${msg.slice(0, 140)}`);
+          if (device.id && (statusCode === 404 || statusCode === 410)) {
+            staleIds.push(device.id);
+          }
         }
       })
     );
   }
 
-  return { sent, failed };
+  // 3. Clean up stale tokens automatically when adminClient is provided
+  if (adminClient && staleIds.length > 0) {
+    const { error: delErr } = await adminClient
+      .from('user_devices')
+      .delete()
+      .in('id', staleIds);
+    if (!delErr) pruned = staleIds.length;
+  }
+
+  return { sent, failed, pruned, errors };
 }

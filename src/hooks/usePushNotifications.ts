@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { isNativeAndroid, urlBase64ToUint8Array } from '@/lib/platform';
@@ -8,6 +8,29 @@ export type PushRegistrationState = 'idle' | 'registering' | 'enabled' | 'denied
 export function usePushNotifications(userId: string | undefined, onNavigate?: (url: string) => void) {
   const [state, setState] = useState<PushRegistrationState>('idle');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Restore saved registration state on mount so UI reflects active alerts immediately
+  useEffect(() => {
+    if (!userId || !isSupabaseConfigured) return;
+    const platform = isNativeAndroid() ? 'android' : 'ios_pwa';
+    let cancelled = false;
+
+    void supabase
+      .from('user_devices')
+      .select('id')
+      .eq('user_id', userId)
+      .eq('platform', platform)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled && data?.id) {
+          setState('enabled');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   const registerPush = useCallback(async () => {
     if (!userId || !isSupabaseConfigured) {
@@ -28,13 +51,22 @@ export function usePushNotifications(userId: string | undefined, onNavigate?: (u
           return false;
         }
 
-        // Create high-priority notification channel matching Edge Function channel_id
+        // Create both notification channels matching Edge Function channel_id values
         try {
           await PushNotifications.createChannel({
             id: 'billio_receipts',
-            name: 'Billio Receipts & Updates',
+            name: 'Receipts & Dispatches',
             description: 'Instant receipt dispatches and approval alerts',
             importance: 5,
+            visibility: 1,
+            sound: 'default',
+            vibration: true,
+          });
+          await PushNotifications.createChannel({
+            id: 'billio_admin',
+            name: 'Buyer Requests',
+            description: 'New bookstore signup and approval requests',
+            importance: 4,
             visibility: 1,
             sound: 'default',
             vibration: true,

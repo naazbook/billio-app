@@ -134,6 +134,36 @@
   animation: billio-sheet-up 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes billio-fade-scale {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes billio-row-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.transition-fade-scale {
+  animation: billio-fade-scale 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.transition-row-in {
+  animation: billio-row-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .transition-dissolve {
   animation: billio-dissolve 220ms ease-in-out both;
 }
@@ -142,6 +172,8 @@
   .transition-push-left,
   .transition-push-right,
   .transition-sheet-up,
+  .transition-fade-scale,
+  .transition-row-in,
   .transition-dissolve {
     animation: none;
   }

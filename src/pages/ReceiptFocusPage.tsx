@@ -1,71 +1,235 @@
-import { useEffect, useState } from 'react';
-import { ArrowLeft, Download, ZoomIn, ZoomOut, CheckCircle2, Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Download,
+  ZoomIn,
+  ZoomOut,
+  CheckCircle2,
+  Loader2,
+  Share2,
+  Pencil,
+  Trash2,
+  CheckCheck,
+  MessageCircle,
+  X,
+  Check,
+  AlertTriangle,
+} from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useSwipeDownDismiss } from '@/hooks/useGestures';
-import { saveImageToGallery } from '@/hooks/useMedia';
+import { saveImageToGallery, shareReceiptImage } from '@/hooks/useMedia';
+import { cacheReceiptImage, getCachedReceiptImageUrl } from '@/lib/offlineCache';
 import { createReceiptSignedUrl, isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { triggerHaptic } from '@/lib/platform';
-import type { Receipt } from '@/types/billio';
+import { formatRelativeTime, triggerHaptic } from '@/lib/platform';
+import {
+  buildWhatsAppNudgeUrl,
+  formatInr,
+  parseNumericAmount,
+  type Profile,
+  type Receipt,
+  type ReceiptRecipientDetail,
+} from '@/types/billio';
 
 export function ReceiptFocusPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user, profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
   const { dragY, dragging, handlers: dismissHandlers } = useSwipeDownDismiss(() => navigate(-1));
+
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [signedUrl, setSignedUrl] = useState<string | null>(null);
+  const [recipients, setRecipients] = useState<ReceiptRecipientDetail[]>([]);
+  const [allBuyers, setAllBuyers] = useState<Profile[]>([]);
   const [zoomed, setZoomed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  // Edit modal state (Admin only)
+  const [editing, setEditing] = useState(false);
+  const [editOrderNo, setEditOrderNo] = useState('');
+  const [editAmount, setEditAmount] = useState('');
+  const [editAmountNum, setEditAmountNum] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [editSummary, setEditSummary] = useState('');
+  const [editSelectedIds, setEditSelectedIds] = useState<Set<string>>(new Set());
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const loadReceipt = useCallback(async () => {
     if (!id || !isSupabaseConfigured) {
       setLoading(false);
       return;
     }
 
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      const { data, error: recErr } = await supabase
+    setLoading(true);
+    setError(null);
+    const { data, error: recErr } = await supabase
+      .from('receipts')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (recErr || !data) {
+      setError('Receipt not found or access denied.');
+      setLoading(false);
+      return;
+    }
+
+    const rec = data as Receipt;
+    setReceipt(rec);
+
+    // Try fresh signed URL first, fall back to offline cache keyed by receipt.id
+    const url = await createReceiptSignedUrl(rec.image_path, 3600);
+    if (url) {
+      setSignedUrl(url);
+      void cacheReceiptImage(rec.id, url);
+    } else {
+      const cached = await getCachedReceiptImageUrl(rec.id);
+      if (cached) setSignedUrl(cached);
+    }
+
+    // Automatically mark read_at = now() for buyers
+    if (user?.id && profile?.role === 'buyer') {
+      await supabase
+        .from('receipt_recipients')
+        .update({ read_at: new Date().toISOString() })
+        .eq('receipt_id', rec.id)
+        .eq('user_id', user.id)
+        .is('read_at', null);
+    }
+
+    // Admin-only read-status breakdown (gated so buyers never trigger denied queries)
+    if (profile?.role === 'admin') {
+      const [{ data: recRows }, { data: buyerRows }] = await Promise.all([
+        supabase
+          .from('receipt_recipients')
+          .select('id, receipt_id, user_id, read_at')
+          .eq('receipt_id', rec.id),
+        supabase
+          .from('profiles')
+          .select('*')
+          .eq('role', 'buyer')
+          .eq('status', 'approved')
+          .order('shop_name', { ascending: true }),
+      ]);
+
+      const buyers = (buyerRows ?? []) as Profile[];
+      setAllBuyers(buyers);
+      const byId = new Map(buyers.map((b) => [b.id, b]));
+      const detailed: ReceiptRecipientDetail[] = (recRows ?? []).map((row) => {
+        const b = byId.get(row.user_id);
+        return {
+          ...row,
+          shop_name: b?.shop_name ?? null,
+          full_name: b?.full_name ?? 'Buyer',
+          phone: b?.phone ?? null,
+          zone: b?.zone ?? null,
+        };
+      });
+      // Show unread recipients first so Admin spots who to nudge immediately
+      detailed.sort((a, b) => Number(Boolean(a.read_at)) - Number(Boolean(b.read_at)));
+      setRecipients(detailed);
+    }
+
+    setLoading(false);
+  }, [id, user?.id, profile?.role]);
+
+  useEffect(() => {
+    void loadReceipt();
+  }, [loadReceipt]);
+
+  const openEditSheet = () => {
+    if (!receipt) return;
+    setEditOrderNo(receipt.order_no);
+    setEditAmount(receipt.amount);
+    const num = receipt.amount_numeric ?? parseNumericAmount(receipt.amount);
+    setEditAmountNum(num != null ? String(num) : '');
+    setEditDate(receipt.receipt_date || receipt.created_at.slice(0, 10));
+    setEditSummary(receipt.summary_text);
+    setEditSelectedIds(new Set(recipients.map((r) => r.user_id)));
+    setEditing(true);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!receipt) return;
+    setSavingEdit(true);
+    setError(null);
+    try {
+      const parsedNum = editAmountNum.trim()
+        ? Number.parseFloat(editAmountNum.trim())
+        : parseNumericAmount(editAmount);
+      const numericVal =
+        parsedNum != null && Number.isFinite(parsedNum) && parsedNum >= 0
+          ? Math.round(parsedNum * 100) / 100
+          : null;
+
+      const { error: updErr } = await supabase
         .from('receipts')
-        .select('*')
-        .eq('id', id)
-        .maybeSingle();
+        .update({
+          order_no: editOrderNo.trim(),
+          amount: editAmount.trim(),
+          amount_numeric: numericVal,
+          receipt_date: editDate.trim() || null,
+          summary_text: editSummary.trim(),
+        })
+        .eq('id', receipt.id);
 
-      if (cancelled) return;
-      if (recErr || !data) {
-        setError('Receipt not found or access denied.');
-        setLoading(false);
-        return;
-      }
+      if (updErr) throw updErr;
 
-      const rec = data as Receipt;
-      setReceipt(rec);
+      // Diff-safe recipient sync (preserves existing read_at timestamps)
+      const currentIds = new Set(recipients.map((r) => r.user_id));
+      const toAdd = Array.from(editSelectedIds).filter((uid) => !currentIds.has(uid));
+      const toRemove = Array.from(currentIds).filter((uid) => !editSelectedIds.has(uid));
 
-      const url = await createReceiptSignedUrl(rec.image_path, 3600);
-      if (!cancelled) setSignedUrl(url);
-
-      // Automatically mark read_at = now() for buyers
-      if (user?.id && profile?.role === 'buyer') {
+      if (toAdd.length > 0) {
         await supabase
           .from('receipt_recipients')
-          .update({ read_at: new Date().toISOString() })
-          .eq('receipt_id', rec.id)
-          .eq('user_id', user.id)
-          .is('read_at', null);
+          .upsert(
+            toAdd.map((uid) => ({ receipt_id: receipt.id, user_id: uid })),
+            { onConflict: 'receipt_id,user_id', ignoreDuplicates: true }
+          );
       }
 
-      if (!cancelled) setLoading(false);
-    })();
+      if (toRemove.length > 0) {
+        await supabase
+          .from('receipt_recipients')
+          .delete()
+          .eq('receipt_id', receipt.id)
+          .in('user_id', toRemove);
+      }
 
-    return () => {
-      cancelled = true;
-    };
-  }, [id, user?.id, profile?.role]);
+      setEditing(false);
+      await loadReceipt();
+      setDownloadStatus('Receipt updated');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save changes.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!receipt) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      const { error: delErr } = await supabase.from('receipts').delete().eq('id', receipt.id);
+      if (delErr) throw delErr;
+      // Clean up private Storage object explicitly (Postgres cascade doesn't delete files)
+      await supabase.storage.from('receipt-images').remove([receipt.image_path]);
+      navigate('/admin', { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete receipt.');
+      setDeleting(false);
+      setConfirmDelete(false);
+    }
+  };
 
   const handleDownload = async () => {
     if (!signedUrl || !receipt) return;
@@ -82,6 +246,35 @@ export function ReceiptFocusPage() {
     }
   };
 
+  const handleShare = async () => {
+    if (!receipt || !signedUrl) return;
+    setSharing(true);
+    setDownloadStatus(null);
+    const caption = [
+      receipt.order_no ? `Receipt #${receipt.order_no}` : 'Billio Receipt',
+      receipt.amount || (receipt.amount_numeric != null ? formatInr(receipt.amount_numeric) : ''),
+      receipt.summary_text,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    try {
+      const safeName = `billio-${receipt.order_no || receipt.id.slice(0, 8)}.jpg`.replace(/[^a-zA-Z0-9._-]/g, '-');
+      const result = await shareReceiptImage(signedUrl, safeName, caption, window.location.href);
+      if (result === 'shared') setDownloadStatus('Shared');
+      else if (result === 'copied') setDownloadStatus('Link & summary copied');
+    } catch {
+      // User cancelled share sheet or unavailable
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const seenCount = recipients.filter((r) => Boolean(r.read_at)).length;
+  const removedSeenCount = recipients.filter(
+    (r) => Boolean(r.read_at) && !editSelectedIds.has(r.user_id)
+  ).length;
+
   return (
     <div
       style={{
@@ -94,7 +287,7 @@ export function ReceiptFocusPage() {
       {/* Header / Swipe-Down Handle */}
       <header {...dismissHandlers} className="flex flex-col px-5 pt-3 pb-4 safe-top">
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => {
@@ -106,31 +299,44 @@ export function ReceiptFocusPage() {
           >
             <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
           </button>
-          <span className="tabular-mono text-sm font-medium text-zinc-200">
+          <span className="tabular-mono truncate text-sm font-medium text-zinc-200">
             {receipt?.order_no ? `#${receipt.order_no}` : 'Receipt'}
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic(8);
-              setZoomed((z) => !z);
-            }}
-            aria-label={zoomed ? 'Zoom out' : 'Zoom in'}
-            className="frosted-btn flex h-11 w-11 items-center justify-center rounded-full"
-          >
-            {zoomed ? (
-              <ZoomOut className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-            ) : (
-              <ZoomIn className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+          <div className="flex items-center gap-1.5">
+            {isAdmin && receipt && (
+              <button
+                type="button"
+                onClick={openEditSheet}
+                aria-label="Edit receipt"
+                className="frosted-btn flex h-11 items-center gap-1.5 rounded-full px-3.5 text-xs font-medium"
+              >
+                <Pencil className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+                <span>Edit</span>
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(8);
+                setZoomed((z) => !z);
+              }}
+              aria-label={zoomed ? 'Zoom out' : 'Zoom in'}
+              className="frosted-btn flex h-11 w-11 items-center justify-center rounded-full"
+            >
+              {zoomed ? (
+                <ZoomOut className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              ) : (
+                <ZoomIn className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Zoomable Receipt Photo (Native pinch-zoom + double-tap toggle) */}
+      {/* Zoomable Receipt Photo (Double-tap or button zoom only — no accidental single-tap conflict) */}
       <div className="flex-1 overflow-auto px-4 pb-6">
         {loading ? (
-          <div className="flex h-96 items-center justify-center rounded-3xl bg-[#141417]">
+          <div className="flex h-72 items-center justify-center rounded-3xl bg-[#141417]">
             <Loader2 className="h-6 w-6 animate-spin text-zinc-400" strokeWidth={1.5} />
           </div>
         ) : error ? (
@@ -143,59 +349,178 @@ export function ReceiptFocusPage() {
               triggerHaptic(8);
               setZoomed((z) => !z);
             }}
-            onClick={() => setZoomed((z) => !z)}
-            className="obsidian-ring pinch-zoom-surface overflow-auto rounded-3xl bg-[#141417] p-1"
+            className="obsidian-ring pinch-zoom-surface relative overflow-auto rounded-3xl bg-[#141417] p-1"
           >
             <img
               src={signedUrl}
               alt={`Receipt ${receipt?.order_no || ''}`}
               decoding="async"
               className={`mx-auto rounded-2xl transition-transform duration-200 ${
-                zoomed ? 'w-[175%] max-w-none cursor-zoom-out' : 'w-full cursor-zoom-in object-contain'
+                zoomed ? 'w-[175%] max-w-none' : 'w-full object-contain'
               }`}
             />
+            {!zoomed && (
+              <span className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-black/65 px-3 py-1 text-[10px] font-medium text-zinc-300 backdrop-blur-sm">
+                Pinch or double-tap to zoom
+              </span>
+            )}
           </div>
         ) : null}
       </div>
 
-      {/* Bottom White Sheet Metadata & Save */}
+      {/* Bottom White Sheet Metadata, Read Status & Actions */}
       {receipt && (
         <div className="rounded-t-[32px] bg-white px-6 pb-8 pt-6 text-[#111111] safe-bottom">
           <div className="mx-auto max-w-md">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-[11px] uppercase tracking-wider text-zinc-400">Order No.</p>
+                <p className="tabular-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                  Order No.{receipt.receipt_date ? ` · ${receipt.receipt_date}` : ''}
+                </p>
                 <p className="tabular-mono text-lg font-semibold text-[#111111]">
                   {receipt.order_no ? `#${receipt.order_no}` : '—'}
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-[11px] uppercase tracking-wider text-zinc-400">Amount</p>
-                <p className="tabular-mono text-xl font-semibold text-[#111111]">
-                  {receipt.amount || '—'}
+                <p className="tabular-mono text-[10px] uppercase tracking-wider text-zinc-500">
+                  Total (INR)
+                </p>
+                <p className="tabular-mono text-xl font-semibold text-[#15803D]">
+                  {receipt.amount || (receipt.amount_numeric != null ? formatInr(receipt.amount_numeric) : '—')}
                 </p>
               </div>
             </div>
 
             {receipt.summary_text && (
-              <p className="mt-3 rounded-2xl bg-[#F4F4F5] p-3.5 text-sm text-zinc-700">
+              <p className="mt-3 rounded-2xl bg-[#F4F4F5] p-3.5 text-xs text-zinc-700">
                 {receipt.summary_text}
               </p>
             )}
 
-            <button
-              type="button"
-              disabled={!signedUrl || downloading}
-              onClick={handleDownload}
-              className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-[#09090B] px-5 py-4 text-sm font-semibold text-white transition-transform active:scale-[0.98] disabled:opacity-50"
-            >
-              {downloading ? (
-                <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
-              ) : (
-                <Download className="h-4 w-4" strokeWidth={1.75} />
+            {/* Admin-only Read-Status Breakdown + 1-tap +91 WhatsApp Nudge */}
+            {isAdmin && recipients.length > 0 && (
+              <div className="mt-5">
+                <div className="mb-2.5 flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-[#111111]">
+                    Recipients ({seenCount}/{recipients.length} Seen)
+                  </h2>
+                  <span className="tabular-mono text-[10px] text-zinc-500">Nudge uses +91</span>
+                </div>
+                <div className="max-h-56 space-y-2 overflow-y-auto pr-0.5">
+                  {recipients.map((rec) => {
+                    const waUrl = buildWhatsAppNudgeUrl(rec.phone, receipt.order_no, receipt.amount);
+                    return (
+                      <div
+                        key={rec.id}
+                        className="flex items-center justify-between gap-3 rounded-2xl bg-[#F4F4F5] px-3.5 py-2.5"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold text-[#111111]">
+                            {rec.shop_name || rec.full_name}
+                          </p>
+                          <p
+                            className={`text-[11px] ${
+                              rec.read_at ? 'text-[#15803D]' : 'text-[#B45309]'
+                            }`}
+                          >
+                            {rec.zone || 'Direct'} ·{' '}
+                            {rec.read_at ? `Seen ${formatRelativeTime(rec.read_at)}` : 'Not seen'}
+                          </p>
+                        </div>
+                        {rec.read_at ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#DCFCE7] px-2.5 py-1 text-[10px] font-semibold text-[#15803D]">
+                            <CheckCheck className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+                            Seen
+                          </span>
+                        ) : waUrl ? (
+                          <a
+                            href={waUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#09090B] px-3 py-1.5 text-[10px] font-semibold text-[#D1FADF]"
+                          >
+                            <MessageCircle className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+                            WhatsApp
+                          </a>
+                        ) : (
+                          <span className="shrink-0 rounded-full bg-[#FEF3C7] px-2.5 py-1 text-[10px] font-medium text-[#92400E]">
+                            No phone
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Action Buttons */}
+            <div className="mt-5 flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={!signedUrl || sharing}
+                onClick={handleShare}
+                className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-[#09090B] px-4 py-3.5 text-xs font-semibold text-[#D1FADF] transition-transform active:scale-[0.98] disabled:opacity-50"
+              >
+                {sharing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
+                ) : (
+                  <Share2 className="h-4 w-4" strokeWidth={1.75} />
+                )}
+                Share Receipt
+              </button>
+
+              <button
+                type="button"
+                disabled={!signedUrl || downloading}
+                onClick={handleDownload}
+                className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-[#F4F4F5] px-4 py-3.5 text-xs font-semibold text-[#111111] transition-transform active:scale-[0.98] disabled:opacity-50"
+              >
+                {downloading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
+                ) : (
+                  <Download className="h-4 w-4" strokeWidth={1.75} />
+                )}
+                Save
+              </button>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setConfirmDelete(true)}
+                  aria-label="Delete receipt"
+                  className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-2xl bg-[#FEE2E2] text-[#DC2626] transition-transform active:scale-95 disabled:opacity-50"
+                >
+                  <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                </button>
               )}
-              Download to Gallery
-            </button>
+            </div>
+
+            {confirmDelete && (
+              <div className="mt-3 rounded-2xl border border-[#EF4444]/30 bg-[#FEF2F2] p-3.5">
+                <p className="text-xs font-medium text-[#991B1B]">
+                  Delete this receipt and its stored image permanently?
+                </p>
+                <div className="mt-2.5 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={handleDelete}
+                    className="rounded-full bg-[#DC2626] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                  >
+                    {deleting ? 'Deleting...' : 'Yes, delete'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="rounded-full bg-white px-4 py-2 text-xs font-medium text-zinc-700 ring-1 ring-zinc-200"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
 
             {downloadStatus && (
               <p className="mt-2.5 flex items-center justify-center gap-1.5 text-xs font-medium text-[#15803D]">
@@ -203,6 +528,153 @@ export function ReceiptFocusPage() {
                 {downloadStatus}
               </p>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Admin Edit Sheet Modal (Figma U03) */}
+      {editing && receipt && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 backdrop-blur-sm">
+          <div className="obsidian-emerald-card transition-sheet-up max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-[32px] px-5 pb-8 pt-4 text-white safe-bottom">
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setEditing(false)}
+                aria-label="Close edit sheet"
+                className="frosted-btn flex h-10 w-10 items-center justify-center rounded-full"
+              >
+                <X className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+              <h2 className="text-base font-semibold">Edit Receipt</h2>
+              <span className="tabular-mono text-[11px] text-zinc-400">
+                {receipt.order_no ? `#${receipt.order_no}` : 'Draft'}
+              </span>
+            </div>
+
+            <div className="mt-5 space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Order #</label>
+                  <input
+                    type="text"
+                    value={editOrderNo}
+                    onChange={(e) => setEditOrderNo(e.target.value)}
+                    className="tabular-mono obsidian-ring w-full rounded-2xl bg-[#141417] px-3.5 py-2.5 text-sm text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Receipt Date</label>
+                  <input
+                    type="date"
+                    value={editDate}
+                    onChange={(e) => setEditDate(e.target.value)}
+                    className="tabular-mono obsidian-ring w-full rounded-2xl bg-[#141417] px-3.5 py-2.5 text-sm text-white outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Display Amount</label>
+                  <input
+                    type="text"
+                    value={editAmount}
+                    onChange={(e) => setEditAmount(e.target.value)}
+                    placeholder="₹12,450"
+                    className="tabular-mono obsidian-ring w-full rounded-2xl bg-[#141417] px-3.5 py-2.5 text-sm text-white outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Numeric (INR)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editAmountNum}
+                    onChange={(e) => setEditAmountNum(e.target.value)}
+                    placeholder="12450"
+                    className="tabular-mono obsidian-ring w-full rounded-2xl bg-[#141417] px-3.5 py-2.5 text-sm text-[#4ADE80] outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-zinc-400">Summary</label>
+                <input
+                  type="text"
+                  value={editSummary}
+                  onChange={(e) => setEditSummary(e.target.value)}
+                  className="obsidian-ring w-full rounded-2xl bg-[#141417] px-3.5 py-2.5 text-sm text-white outline-none"
+                />
+              </div>
+
+              {removedSeenCount > 0 && (
+                <div className="flex items-start gap-2 rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 p-3 text-[11px] text-[#FCD34D]">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                  <span>
+                    Removing {removedSeenCount} buyer{removedSeenCount > 1 ? 's' : ''} who already opened this receipt will clear their read timestamp.
+                  </span>
+                </div>
+              )}
+
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-xs text-zinc-400">Recipients (Diff-Safe)</span>
+                  <span className="tabular-mono text-[10px] text-[#4ADE80]">
+                    {editSelectedIds.size} selected
+                  </span>
+                </div>
+                <div className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5">
+                  {allBuyers.map((buyer) => {
+                    const selected = editSelectedIds.has(buyer.id);
+                    const wasSeen = recipients.some((r) => r.user_id === buyer.id && r.read_at);
+                    return (
+                      <button
+                        key={buyer.id}
+                        type="button"
+                        onClick={() => {
+                          const next = new Set(editSelectedIds);
+                          if (next.has(buyer.id)) next.delete(buyer.id);
+                          else next.add(buyer.id);
+                          setEditSelectedIds(next);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-left text-xs ${
+                          selected
+                            ? 'bg-white text-[#09090B]'
+                            : 'obsidian-ring bg-[#141417] text-white'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold">
+                            {buyer.shop_name || buyer.full_name}
+                          </p>
+                          <p className={`text-[10px] ${selected ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                            {buyer.zone || 'No zone'}{wasSeen ? ' · Seen' : ''}
+                          </p>
+                        </div>
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
+                            selected ? 'bg-[#09090B] text-white' : 'border border-white/25'
+                          }`}
+                        >
+                          {selected && <Check className="h-3 w-3" strokeWidth={2.2} />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={handleSaveEdit}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-full bg-[#D1FADF] px-6 py-3.5 text-sm font-semibold text-[#09090B] disabled:opacity-60"
+              >
+                {savingEdit && <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />}
+                Save Changes
+              </button>
+            </div>
           </div>
         </div>
       )}

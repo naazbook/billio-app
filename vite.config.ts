@@ -47,6 +47,39 @@ export default defineConfig({
             purpose: 'any maskable',
           },
         ],
+        shortcuts: [
+          {
+            name: 'Scan Receipt',
+            short_name: 'Scan',
+            url: '/admin/scan',
+            icons: [{ src: '/pwa-icon-192.png', sizes: '192x192' }],
+          },
+          {
+            name: 'Pending Buyers',
+            short_name: 'Requests',
+            url: '/admin/buyers?tab=pending',
+            icons: [{ src: '/pwa-icon-192.png', sizes: '192x192' }],
+          },
+          {
+            name: 'Your Receipts',
+            short_name: 'Receipts',
+            url: '/buyer',
+            icons: [{ src: '/pwa-icon-192.png', sizes: '192x192' }],
+          },
+        ],
+        share_target: {
+          action: '/share-target',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: {
+            files: [
+              {
+                name: 'image',
+                accept: ['image/*'],
+              },
+            ],
+          },
+        },
       },
       devOptions: {
         enabled: false,

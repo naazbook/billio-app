@@ -3,7 +3,8 @@ import type { Session, User } from '@supabase/supabase-js';
 import { SocialLogin } from '@capgo/capacitor-social-login';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { isNativeAndroid } from '@/lib/platform';
-import type { Profile } from '@/types/billio';
+import { clearOfflineCache } from '@/lib/offlineCache';
+import { updateAppBadge, type Profile } from '@/types/billio';
 
 interface AuthContextValue {
   session: Session | null;
@@ -164,6 +165,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     if (!isSupabaseConfigured) return;
+    await clearOfflineCache();
+    updateAppBadge(0);
     await supabase.auth.signOut();
     setProfile(null);
     setSession(null);
