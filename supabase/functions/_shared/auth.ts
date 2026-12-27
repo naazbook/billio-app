@@ -1,16 +1,57 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
+const ALLOWED_ORIGINS = new Set([
+  'https://billio-app.vercel.app',
+  'https://localhost',
+  'capacitor://localhost',
+  'http://localhost:5173',
+  'http://localhost:4173',
+]);
+
+export function getCorsHeaders(req?: Request): Record<string, string> {
+  const origin = req?.headers.get('Origin') ?? '';
+  const allowOrigin = ALLOWED_ORIGINS.has(origin) ? origin : 'https://billio-app.vercel.app';
+  return {
+    'Access-Control-Allow-Origin': allowOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-webhook-secret',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+  };
+}
+
+// Legacy export retained for convenience
 export const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Origin': 'https://billio-app.vercel.app',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-webhook-secret',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-export function jsonResponse(body: unknown, status = 200) {
+export function jsonResponse(body: unknown, status = 200, req?: Request) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' },
   });
+}
+
+export function isValidReceiptPath(imagePath: unknown): imagePath is string {
+  return (
+    typeof imagePath === 'string' &&
+    imagePath.startsWith('receipts/') &&
+    !imagePath.includes('..') &&
+    imagePath.length <= 200
+  );
+}
+
+export function timingSafeEqualStr(a: string, b: string): boolean {
+  const enc = new TextEncoder();
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) {
+    diff |= ab[i] ^ bb[i];
+  }
+  return diff === 0;
 }
 
 export function getAdminClient() {
@@ -33,7 +74,7 @@ export async function requireAdmin(req: Request) {
 
   const { data: userData, error: userError } = await adminClient.auth.getUser(token);
   if (userError || !userData.user) {
-    throw { status: 401, message: `Invalid or expired JWT: ${userError?.message ?? 'no user'}` };
+    throw { status: 401, message: 'Invalid or expired session token' };
   }
 
   const { data: profile, error: profileError } = await adminClient
@@ -43,15 +84,11 @@ export async function requireAdmin(req: Request) {
     .maybeSingle();
 
   if (profileError) {
-    throw { status: 500, message: `Profile lookup failed: ${profileError.message}` };
+    throw { status: 500, message: 'Profile lookup failed' };
   }
 
-  if (!profile) {
-    throw { status: 403, message: `No profile found for user ${userData.user.id}` };
-  }
-
-  if (profile.role !== 'admin') {
-    throw { status: 403, message: `Admin privileges required (current role: ${profile.role})` };
+  if (!profile || profile.role !== 'admin' || profile.status !== 'approved') {
+    throw { status: 403, message: 'Approved admin privileges required' };
   }
 
   return { user: userData.user, adminClient };

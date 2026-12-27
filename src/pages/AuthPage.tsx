@@ -3,6 +3,7 @@ import { ArrowRight, Mail, Lock, User } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { BillioLogo } from '@/components/BillioLogo';
 import { useAuth } from '@/context/AuthContext';
+import { supabase } from '@/lib/supabase';
 import { isNativePlatform } from '@/lib/platform';
 
 export function AuthPage() {
@@ -37,6 +38,22 @@ export function AuthPage() {
       if (res.error) setError(res.error);
       else setInfo('Account created. Check your email to verify, or sign in.');
     }
+    setSubmitting(false);
+  };
+
+  const handleResetPassword = async () => {
+    setError(null);
+    setInfo(null);
+    if (!email.trim()) {
+      setError('Enter your email address first, then tap Forgot password.');
+      return;
+    }
+    setSubmitting(true);
+    const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: `${window.location.origin}/`,
+    });
+    if (resetErr) setError(resetErr.message);
+    else setInfo('Password reset link sent! Check your email inbox.');
     setSubmitting(false);
   };
 
@@ -106,6 +123,8 @@ export function AuthPage() {
                   <input
                     type="text"
                     required
+                    autoComplete="name"
+                    aria-label="Full name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Full name"
@@ -118,6 +137,8 @@ export function AuthPage() {
                 <input
                   type="email"
                   required
+                  autoComplete="email"
+                  aria-label="Email address"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="Email address"
@@ -130,6 +151,8 @@ export function AuthPage() {
                   type="password"
                   required
                   minLength={6}
+                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                  aria-label="Password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Password"
@@ -146,30 +169,48 @@ export function AuthPage() {
                 <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
               </button>
 
-              <button
-                type="button"
-                onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}
-                className="w-full text-center text-xs text-zinc-500 hover:text-[#111111]"
-              >
-                {mode === 'signin' ? 'Need an account? Sign up' : 'Already have an account? Sign in'}
-              </button>
+              <div className="flex items-center justify-between pt-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}
+                  className="text-zinc-600 hover:text-[#111111]"
+                >
+                  {mode === 'signin' ? 'Need an account? Sign up' : 'Already have an account? Sign in'}
+                </button>
+                {mode === 'signin' && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleResetPassword}
+                    className="text-zinc-600 hover:text-[#111111] hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
             </form>
           )}
 
           {error && (
-            <p className="mt-3 rounded-xl bg-[#EF4444]/10 px-3 py-2 text-xs text-[#EF4444]">{error}</p>
+            <p className="mt-3 rounded-xl bg-[#FEE2E2] px-3 py-2 text-xs font-medium text-[#B91C1C]">{error}</p>
           )}
           {info && (
-            <p className="mt-3 rounded-xl bg-[#22C55E]/10 px-3 py-2 text-xs text-[#15803D]">{info}</p>
+            <p className="mt-3 rounded-xl bg-[#DCFCE7] px-3 py-2 text-xs font-medium text-[#15803D]">{info}</p>
           )}
 
-          {!isNativePlatform() && (
-            <div className="mt-6 flex items-center justify-center gap-4 text-xs text-zinc-500">
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] text-zinc-600">
+            {!isNativePlatform() && (
               <Link to="/join" className="hover:text-[#111111] hover:underline">
                 Install App / APK
               </Link>
-            </div>
-          )}
+            )}
+            <Link to="/privacy" className="hover:text-[#111111] hover:underline">
+              Privacy Policy
+            </Link>
+            <Link to="/terms" className="hover:text-[#111111] hover:underline">
+              Terms
+            </Link>
+          </div>
         </div>
       </div>
     </div>

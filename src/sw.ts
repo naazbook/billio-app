@@ -123,7 +123,11 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data as { url?: string } | undefined)?.url ?? '/';
+  const rawUrl = (event.notification.data as { url?: string } | undefined)?.url ?? '/';
+  const targetUrl =
+    typeof rawUrl === 'string' && rawUrl.startsWith('/') && !rawUrl.startsWith('//')
+      ? rawUrl
+      : '/';
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {

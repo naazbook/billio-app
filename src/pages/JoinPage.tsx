@@ -33,7 +33,11 @@ export function JoinPage() {
   }, []);
 
   const apkUrl = apkConfig?.apk_url || '#';
-  const hasRealApk = Boolean(apkConfig?.apk_url && !apkConfig.apk_url.includes('example.com'));
+  const hasRealApk = Boolean(
+    apkConfig?.apk_url &&
+      apkConfig.apk_url.startsWith('https://') &&
+      !apkConfig.apk_url.includes('example.com')
+  );
 
   return (
     <div className="obsidian-canvas transition-dissolve flex min-h-screen flex-col justify-between text-white">

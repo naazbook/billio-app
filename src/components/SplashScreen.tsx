@@ -60,9 +60,14 @@ export function SplashScreen() {
           videoReady ? 'opacity-100' : 'opacity-0'
         }`}
       />
-      <span className="tabular-mono pointer-events-none absolute bottom-8 z-20 rounded-full bg-white/10 px-3 py-1 text-[10px] uppercase tracking-widest text-zinc-300 backdrop-blur-sm safe-bottom">
+      <button
+        type="button"
+        onClick={dismiss}
+        aria-label="Skip intro"
+        className="tabular-mono absolute bottom-8 z-20 rounded-full bg-white/10 px-3.5 py-1.5 text-[10px] uppercase tracking-widest text-zinc-200 backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 safe-bottom"
+      >
         Tap to skip
-      </span>
+      </button>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Clock, MessageCircle, RefreshCw, LogOut, ShieldAlert, ArrowLeft } from 'lucide-react';
 import { BillioLogo } from '@/components/BillioLogo';
 import { useAuth } from '@/context/AuthContext';
@@ -8,11 +8,26 @@ interface WaitingRoomPageProps {
   onEditProfile?: () => void;
 }
 
+const WAITING_TIPS = [
+  'Tip: Enable push alerts once approved to hear new dispatches instantly.',
+  'Tip: Receipts stay cached for offline viewing even in weak signal areas.',
+  'Tip: You can share any receipt directly to WhatsApp or your accountant.',
+];
+
 export function WaitingRoomPage({ onEditProfile }: WaitingRoomPageProps) {
   const { profile, refreshProfile, signOut } = useAuth();
   const [checking, setChecking] = useState(false);
+  const [tipIdx, setTipIdx] = useState(0);
   const [statusNote, setStatusNote] = useState<{ text: string; tone: 'neutral' | 'ok' | 'error' } | null>(null);
   const isBlocked = profile?.status === 'blocked';
+
+  useEffect(() => {
+    if (isBlocked) return;
+    const timer = setInterval(() => {
+      setTipIdx((i) => (i + 1) % WAITING_TIPS.length);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [isBlocked]);
 
   const handleCheckStatus = async () => {
     setChecking(true);
@@ -91,10 +106,16 @@ export function WaitingRoomPage({ onEditProfile }: WaitingRoomPageProps) {
             <span className="tabular-mono text-zinc-200">{profile?.zone || '—'}</span>
           </div>
           <div className="flex justify-between py-1">
-            <span className="text-zinc-500">Email</span>
-            <span className="truncate pl-4 text-zinc-300">{profile?.email || '—'}</span>
+            <span className="text-zinc-400">Email</span>
+            <span className="truncate pl-4 text-zinc-200">{profile?.email || '—'}</span>
           </div>
         </div>
+
+        {!isBlocked && (
+          <p className="transition-dissolve mt-4 max-w-xs text-[11px] text-[#D1FADF]/80" key={tipIdx}>
+            {WAITING_TIPS[tipIdx]}
+          </p>
+        )}
       </div>
 
       <div className="rounded-t-[32px] bg-white px-6 pb-8 pt-6 text-[#111111] safe-bottom">

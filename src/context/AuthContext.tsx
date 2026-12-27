@@ -4,6 +4,7 @@ import { SocialLogin } from '@capgo/capacitor-social-login';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { isNativeAndroid } from '@/lib/platform';
 import { clearOfflineCache } from '@/lib/offlineCache';
+import { clearWidgetSnapshot } from '@/lib/widgetBridge';
 import { updateAppBadge, type Profile } from '@/types/billio';
 
 interface AuthContextValue {
@@ -165,12 +166,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     if (!isSupabaseConfigured) return;
+    // Remove this device's push token BEFORE signOut so RLS auth.uid() still authorizes deletion
+    const uid = session?.user?.id;
+    if (uid) {
+      const platform = isNativeAndroid() ? 'android' : 'ios_pwa';
+      try {
+        await supabase.from('user_devices').delete().eq('user_id', uid).eq('platform', platform);
+      } catch {
+        // Non-fatal
+      }
+    }
     await clearOfflineCache();
+    clearWidgetSnapshot();
     updateAppBadge(0);
-    await supabase.auth.signOut();
+    // Use local scope so instant navigation doesn't trigger net::ERR_ABORTED on global revoke
+    await supabase.auth.signOut({ scope: 'local' });
     setProfile(null);
     setSession(null);
-  }, []);
+  }, [session?.user?.id]);
 
   const updateOnboarding = useCallback(
     async (data: { shop_name: string; zone: string; phone?: string }) => {

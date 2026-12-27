@@ -177,12 +177,10 @@ export async function sendPushToDevices(
                 '';
               reason = `FCM ${res.status}${fcmCode ? ` ${fcmCode}` : ''}: ${parsed.error?.message ?? errText.slice(0, 140)}`;
 
-              // Automatically prune permanently dead / unregistered tokens
+              // Prune only permanently dead / mismatched tokens (never INVALID_ARGUMENT)
               if (
                 device.id &&
-                (fcmCode === 'UNREGISTERED' ||
-                  fcmCode === 'INVALID_ARGUMENT' ||
-                  fcmCode === 'SENDER_ID_MISMATCH')
+                (fcmCode === 'UNREGISTERED' || fcmCode === 'SENDER_ID_MISMATCH')
               ) {
                 staleIds.push(device.id);
               }

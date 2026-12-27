@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /join
+Allow: /privacy
+Allow: /terms
+Disallow: /admin
+Disallow: /buyer
+Disallow: /receipt
+Disallow: /profile
+Disallow: /preview
+Disallow: /scan-relay

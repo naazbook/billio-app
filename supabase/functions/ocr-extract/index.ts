@@ -1,4 +1,4 @@
-import { corsHeaders, jsonResponse, requireAdmin } from '../_shared/auth.ts';
+import { getCorsHeaders, isValidReceiptPath, jsonResponse, requireAdmin } from '../_shared/auth.ts';
 
 function encodeBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -23,20 +23,20 @@ function parseNumericAmount(raw: string): number | null {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return new Response('ok', { headers: getCorsHeaders(req) });
   }
 
   try {
     const { adminClient } = await requireAdmin(req);
     const { image_path } = (await req.json()) as { image_path?: string };
 
-    if (!image_path || typeof image_path !== 'string') {
-      return jsonResponse({ error: 'image_path is required' }, 400);
+    if (!isValidReceiptPath(image_path)) {
+      return jsonResponse({ error: 'Invalid receipt image_path' }, 400, req);
     }
 
     const ocrApiKey = Deno.env.get('OCR_API_KEY');
     if (!ocrApiKey) {
-      return jsonResponse({ error: 'OCR_API_KEY secret is not configured' }, 500);
+      return jsonResponse({ error: 'OCR service is not configured' }, 500, req);
     }
 
     const { data: blob, error: downloadErr } = await adminClient.storage
@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
       .download(image_path);
 
     if (downloadErr || !blob) {
-      return jsonResponse({ error: `Failed to download receipt image: ${downloadErr?.message ?? 'not found'}` }, 404);
+      return jsonResponse({ error: 'Receipt image not found' }, 404, req);
     }
 
     const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -98,7 +98,8 @@ Deno.serve(async (req) => {
 
     if (!aiRes.ok) {
       const errText = await aiRes.text();
-      return jsonResponse({ error: `OCR provider error: ${errText}` }, 502);
+      console.error('OCR provider error:', aiRes.status, errText);
+      return jsonResponse({ error: `OCR extraction failed (${aiRes.status}). Please enter details manually.` }, 502, req);
     }
 
     const aiData = await aiRes.json();
@@ -121,15 +122,20 @@ Deno.serve(async (req) => {
         ? parsed.receipt_date.trim()
         : '';
 
-    return jsonResponse({
-      order_no: parsed.order_no ?? '',
-      amount: amountStr,
-      amount_numeric: amountNum,
-      receipt_date: dateStr,
-      summary_text: parsed.summary_text ?? '',
-    });
+    return jsonResponse(
+      {
+        order_no: parsed.order_no ?? '',
+        amount: amountStr,
+        amount_numeric: amountNum,
+        receipt_date: dateStr,
+        summary_text: parsed.summary_text ?? '',
+      },
+      200,
+      req
+    );
   } catch (err) {
     const e = err as { status?: number; message?: string };
-    return jsonResponse({ error: e.message ?? 'Unexpected OCR error' }, e.status ?? 500);
+    console.error('ocr-extract error:', err);
+    return jsonResponse({ error: e.message ?? 'Unexpected OCR error' }, e.status ?? 500, req);
   }
 });

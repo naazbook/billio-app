@@ -232,3 +232,46 @@ Revisiting the full list against the actual codebase revealed these real conflic
 3. **WhatsApp nudge country code:** **`+91` (India)** default prefix for 10-digit numbers without a country code.
 4. **Supabase migration & Edge Functions:** Approved — write + run `0002_billio_upgrades.sql` and redeploy Edge Functions with `--no-verify-jwt` when execution begins.
 5. **Workspace root:** Confirmed — `C:\Users\USER\.gemini\antigravity\scratch\billio`.
+
+
+---
+
+## 9. v1.2 Strategy — Sound, Personalization, Gestures & UI Craft Polish
+
+> **Note on Uploaded Tunes:** In this turn no new audio files were attached beyond the two clips uploaded in the previous turn (`billio_receipt.wav` — crisp shimmering chime, `billio_admin.mp3` — soft warm two-note ping). Those two are currently mapped as:
+> - **Receipt Dispatches / Buyer Approvals / Success confirmation:** `billio_receipt.wav` (bright, cuts through noisy bookstore counters)
+> - **Admin Buyer Requests / Soft UI notifications:** `billio_admin.mp3` (calmer two-note ping)
+> - When additional clips are uploaded, they can be auditioned and mapped into `public/sounds/` and `android/app/src/main/res/raw/` in minutes.
+
+### A. Personalized Notification Experience
+| Feature | Strategy | Cost / Dependency |
+| :--- | :--- | :--- |
+| **In-app Sound Preview & Tone Picker (`ProfilePage`)** | Copy both tones to `public/sounds/` so users can tap **Preview** and pick `Chime`, `Soft Ping`, or `Vibrate only` + toggle UI micro-feedback (`haptics` / `sound`). | 0 KB deps (`HTMLAudioElement` + `localStorage`) |
+| **Quiet Hours (`10 PM – 8 AM IST`)** | Respectful default window for non-urgent alerts (`billio_admin_v2` / digests) so shopkeepers never mute Billio at the OS level. | Zero-cost preference flag (future Edge Function read) |
+| **Shop-Name & Route Copy** | Lead buyer alerts with `{shop_name}` / `#order_no` and exact `₹` total so one glance on the lock screen gives full context. | Implemented in `dispatch-receipt` / `notify-buyer-approved` |
+| **End-of-Day Unseen Digest (6 PM IST)** | Single daily summary via Supabase `pg_cron` → Edge Function listing *only* shops that haven't opened today's receipts (skipped if `0` unseen). | $0 free tier (`pg_cron` + `pg_net`) |
+| **Branded Lock-Screen Polish** | Monochrome `@drawable/ic_stat_billio` + emerald `#22C55E` tint + `tag` deduplication + distinct `_v2` channel tones. | Already wired |
+
+### B. Fluid Interactivity & Gesture System (GPU-only, 0 heavy libs)
+- **Horizontal Swipe Navigation (`useSwipeTabs`)**: Left/right drag across top-level tabs (`Feed ↔ Buyers ↔ Me` for Admin; `Feed ↔ Me` for Buyer) with damped live `translate3d` offset, subtle opacity preview, and haptic snap at threshold (`68px` or fast flick). Properly ignores vertical scrolls, inputs, `<select>`, and horizontally scrollable chip rows.
+- **Universal Pull-to-Refresh**: Already active on `AdminHomePage` & `BuyerHomePage`; extend subtle top-drag refresh feel to `ReceiptFocusPage` (refreshes read-status & signed URLs).
+- **Synced Haptics + Micro-Audio (`src/lib/feedback.ts`)**:
+  - Light tick (`8ms`) on tab switches / chip taps
+  - Crisp pop (`12ms`) + subtle warm tone on Receipt Scan / Send success / Approval
+  - Double-tap buzz (`[10, 40, 14]`) on Delete / Duplicate Warning
+  - Always respects `prefers-reduced-motion` and user sound/haptic toggles.
+
+### C. Faster Transitions & Asymmetric UI Craft Polish
+- **Faster Snappy Timing:** Tighten page transitions from `320–340ms` down to **`190–240ms`** using `cubic-bezier(0.22, 1, 0.36, 1)` (feels instant on mid-range Android phones).
+- **Asymmetric Hierarchy:** Featured dark receipt row contrasts against light `#F4F4F5` rows; tabular `JetBrains Mono` strictly for IDs/dates/`₹` amounts/counts; `Inter` strictly for UI labels, shop names, and body copy.
+- **Strict Token Harmony:** Standardize Emerald-Obsidian (`#09090B`, `#141417`, `#1C2F27`, `#22C55E`, `#4ADE80`, `#D1FADF`) + Sheet (`#FFFFFF`, `#F4F4F5`, `#111111`) across every screen, modal, and dock — zero stray blues/grays.
+- **Staggered Feed Entrance:** Subtle GPU-only `.transition-row-in` stagger on receipt rows (`30ms` step, capped at first 6 rows so long feeds never feel slow).
+- **More Transition Screens / Micro-Moments:**
+  - Crisp `SplashScreen` (already using `billio-splash-2732.png` + `billio-splash-transition.mp4`)
+  - Dedicated **Dispatch Success Pulse** micro-state inside `AdminScanPage` (`Send & Scan Next`) synced with the crisp receipt chime + haptic buzz.
+
+### D. Additional High-Value Suggestions (Backlog)
+1. **Live Unread Indicator Dot on `FloatingDock`** (subtle amber badge on `Buyers` when pending requests > 0).
+2. **Long-Press Quick Actions on Receipt Row** (preview `WhatsApp Nudge` / `Share` / `Copy #Order` without opening Focus View).
+3. **Weekly Distributor Pulse Card** (compact 1-line trend on `AdminHomePage`: e.g., `↑ 14% vs last week · 92% opened within 4h`).
+4. **Notification Shade Actions (Native Android)** — *"Mark Seen"* / *"Open WhatsApp"* buttons directly inside the notification tray.

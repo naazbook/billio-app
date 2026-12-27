@@ -9,4 +9,7 @@ assets-preview/_splash_frames
 android/.gradle
 android/app/build
 android/local.properties
+tsconfig.tsbuildinfo
+*.keystore
+*.jks
 .DS_Store

@@ -1,4 +1,4 @@
-import { corsHeaders, getAdminClient, jsonResponse } from '../_shared/auth.ts';
+import { getAdminClient, getCorsHeaders, jsonResponse, timingSafeEqualStr } from '../_shared/auth.ts';
 import { sendPushToDevices } from '../_shared/push.ts';
 
 interface WebhookPayload {
@@ -16,23 +16,26 @@ interface WebhookPayload {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return new Response('ok', { headers: getCorsHeaders(req) });
   }
 
   try {
-    // Optional shared secret header to protect DB webhook endpoint
     const expectedSecret = Deno.env.get('WEBHOOK_SECRET');
     if (expectedSecret) {
-      const provided = req.headers.get('x-webhook-secret');
-      if (provided !== expectedSecret) {
-        return jsonResponse({ error: 'Unauthorized webhook' }, 401);
+      const provided = req.headers.get('x-webhook-secret') ?? '';
+      if (!timingSafeEqualStr(provided, expectedSecret)) {
+        return jsonResponse({ error: 'Unauthorized webhook' }, 401, req);
       }
+    } else {
+      console.warn(
+        'WEBHOOK_SECRET is not set yet. Set WEBHOOK_SECRET in Supabase Secrets and send x-webhook-secret from the DB webhook to lock down this endpoint.'
+      );
     }
 
     const payload = (await req.json()) as WebhookPayload;
     const record = payload.record;
     if (!record || record.role === 'admin') {
-      return jsonResponse({ skipped: true });
+      return jsonResponse({ skipped: true }, 200, req);
     }
 
     const adminClient = getAdminClient();
@@ -40,11 +43,12 @@ Deno.serve(async (req) => {
     const { data: admins } = await adminClient
       .from('profiles')
       .select('id')
-      .eq('role', 'admin');
+      .eq('role', 'admin')
+      .eq('status', 'approved');
 
     const adminIds = (admins ?? []).map((a) => a.id);
     if (adminIds.length === 0) {
-      return jsonResponse({ skipped: true, reason: 'No admin profiles found' });
+      return jsonResponse({ skipped: true, reason: 'No approved admin profiles found' }, 200, req);
     }
 
     const { data: devices } = await adminClient
@@ -68,9 +72,9 @@ Deno.serve(async (req) => {
       adminClient
     );
 
-    return jsonResponse({ notified: true, push: pushResult });
+    return jsonResponse({ notified: true, push: pushResult }, 200, req);
   } catch (err) {
-    const e = err as { message?: string };
-    return jsonResponse({ error: e.message ?? 'Unexpected webhook error' }, 500);
+    console.error('notify-admin-signup error:', err);
+    return jsonResponse({ error: 'Unexpected webhook error' }, 500, req);
   }
 });

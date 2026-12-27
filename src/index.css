@@ -2,6 +2,11 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
 @layer base {
   html,
   body,
@@ -34,21 +39,21 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  transition: transform 120ms ease-out, background-color 120ms ease-out;
+  transition: transform 180ms var(--ease-spring), background-color 140ms ease-out;
 }
 
 .frosted-btn:active {
   background: rgba(255, 255, 255, 0.14);
-  transform: scale(0.95);
+  transform: scale(0.93);
 }
 
 .press-tactile {
-  transition: transform 120ms ease-out, opacity 120ms ease-out;
+  transition: transform 190ms var(--ease-spring), opacity 120ms ease-out;
   will-change: transform;
 }
 
 .press-tactile:active {
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 
 .receipt-row-cv {
@@ -77,13 +82,11 @@
   padding-top: max(16px, env(safe-area-inset-top));
 }
 
-/* Figma Prototype Transition Choreography
- * Easing: cubic-bezier(0.22, 1, 0.36, 1) from UyO547Awxe40XohwoaPQlE
- */
+/* Bouncy Spring & Transition Choreography (GPU-only) */
 @keyframes billio-push-left {
   from {
     opacity: 0;
-    transform: translate3d(28px, 0, 0);
+    transform: translate3d(24px, 0, 0);
   }
   to {
     opacity: 1;
@@ -94,7 +97,7 @@
 @keyframes billio-push-right {
   from {
     opacity: 0;
-    transform: translate3d(-28px, 0, 0);
+    transform: translate3d(-24px, 0, 0);
   }
   to {
     opacity: 1;
@@ -105,7 +108,7 @@
 @keyframes billio-sheet-up {
   from {
     opacity: 0;
-    transform: translate3d(0, 36px, 0);
+    transform: translate3d(0, 32px, 0);
   }
   to {
     opacity: 1;
@@ -122,22 +125,10 @@
   }
 }
 
-.transition-push-left {
-  animation: billio-push-left 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.transition-push-right {
-  animation: billio-push-right 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.transition-sheet-up {
-  animation: billio-sheet-up 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 @keyframes billio-fade-scale {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    transform: scale(0.93);
   }
   to {
     opacity: 1;
@@ -148,24 +139,102 @@
 @keyframes billio-row-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 12px, 0);
+    transform: translate3d(0, 12px, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
+@keyframes billio-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes billio-ocr-laser {
+  0%, 100% {
+    transform: translate3d(0, 8%, 0);
+    opacity: 0.7;
+  }
+  50% {
+    transform: translate3d(0, 88%, 0);
+    opacity: 1;
+  }
+}
+
+@keyframes billio-radar-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+@keyframes billio-ripple {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.45);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 12px rgba(34, 197, 94, 0);
+  }
+}
+
+.transition-push-left {
+  animation: billio-push-left 240ms var(--ease-out-expo) both;
+}
+
+.transition-push-right {
+  animation: billio-push-right 240ms var(--ease-out-expo) both;
+}
+
+.transition-sheet-up {
+  animation: billio-sheet-up 280ms var(--ease-spring) both;
+}
+
 .transition-fade-scale {
-  animation: billio-fade-scale 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: billio-fade-scale 240ms var(--ease-spring) both;
 }
 
 .transition-row-in {
-  animation: billio-row-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: billio-row-in 250ms var(--ease-spring) both;
 }
 
 .transition-dissolve {
-  animation: billio-dissolve 220ms ease-in-out both;
+  animation: billio-dissolve 180ms ease-out both;
+}
+
+.shimmer-light {
+  background: linear-gradient(90deg, #ececef 25%, #f7f7f9 50%, #ececef 75%);
+  background-size: 200% 100%;
+  animation: billio-shimmer 1.35s ease-in-out infinite;
+}
+
+.shimmer-dark {
+  background: linear-gradient(90deg, #141417 25%, #1e2321 50%, #141417 75%);
+  background-size: 200% 100%;
+  animation: billio-shimmer 1.35s ease-in-out infinite;
+}
+
+.ocr-laser-line {
+  animation: billio-ocr-laser 1.9s ease-in-out infinite;
+}
+
+.radar-ring {
+  animation: billio-radar-ring 1.8s ease-out infinite;
+}
+
+.tone-ripple {
+  animation: billio-ripple 650ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -174,7 +243,12 @@
   .transition-sheet-up,
   .transition-fade-scale,
   .transition-row-in,
-  .transition-dissolve {
+  .transition-dissolve,
+  .shimmer-light,
+  .shimmer-dark,
+  .ocr-laser-line,
+  .radar-ring,
+  .tone-ripple {
     animation: none;
   }
 }

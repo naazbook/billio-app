@@ -75,27 +75,37 @@ export function usePushNotifications(userId: string | undefined, onNavigate?: (u
           // Channel creation may fail on older Android versions; non-fatal
         }
 
-        await PushNotifications.removeAllListeners();
-
         const token = await new Promise<string>((resolve, reject) => {
-          const timeout = setTimeout(() => reject(new Error('FCM registration timed out')), 15000);
+          const timeout = setTimeout(() => {
+            void cleanup();
+            reject(new Error('FCM registration timed out'));
+          }, 15000);
 
-          PushNotifications.addListener('registration', (t) => {
+          let regHandle: { remove: () => Promise<void> } | null = null;
+          let errHandle: { remove: () => Promise<void> } | null = null;
+
+          const cleanup = async () => {
+            if (regHandle) await regHandle.remove().catch(() => {});
+            if (errHandle) await errHandle.remove().catch(() => {});
+          };
+
+          void PushNotifications.addListener('registration', (t) => {
             clearTimeout(timeout);
+            void cleanup();
             resolve(t.value);
+          }).then((h) => {
+            regHandle = h;
           });
 
-          PushNotifications.addListener('registrationError', (err) => {
+          void PushNotifications.addListener('registrationError', (err) => {
             clearTimeout(timeout);
+            void cleanup();
             reject(new Error(err.error || 'FCM registration error'));
+          }).then((h) => {
+            errHandle = h;
           });
 
-          PushNotifications.addListener('pushNotificationActionPerformed', (action) => {
-            const url = (action.notification.data as { url?: string } | undefined)?.url;
-            if (url && onNavigate) onNavigate(url);
-          });
-
-          PushNotifications.register();
+          void PushNotifications.register();
         });
 
         const { error } = await supabase.from('user_devices').upsert(

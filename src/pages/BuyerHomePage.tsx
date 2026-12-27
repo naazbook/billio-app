@@ -5,9 +5,10 @@ import { ApkUpdateBanner } from '@/components/ApkUpdateBanner';
 import { FloatingDock } from '@/components/FloatingDock';
 import { ObsidianArcs } from '@/components/ObsidianArcs';
 import { useAuth } from '@/context/AuthContext';
-import { usePullToRefresh } from '@/hooks/useGestures';
+import { usePullToRefresh, useSwipeTabs } from '@/hooks/useGestures';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { loadBuyerFeedCache, saveBuyerFeedCache } from '@/lib/offlineCache';
+import { syncBuyerWidgetSnapshot } from '@/lib/widgetBridge';
 import { createReceiptSignedUrls, isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { formatRelativeTime, padTwo, triggerHaptic } from '@/lib/platform';
 import { formatInr, updateAppBadge, type BuyerReceiptItem } from '@/types/billio';
@@ -57,7 +58,13 @@ export function BuyerHomePage() {
       setReceipts(mapped);
       setOfflineMode(false);
       saveBuyerFeedCache(user.id, mapped);
-      updateAppBadge(mapped.filter((r) => !r.read_at).length);
+      const nextUnread = mapped.filter((r) => !r.read_at).length;
+      updateAppBadge(nextUnread);
+      syncBuyerWidgetSnapshot({
+        unreadCount: nextUnread,
+        totalCount: mapped.length,
+        latestOrder: mapped[0]?.order_no || undefined,
+      });
     } catch {
       const cached = loadBuyerFeedCache(user.id);
       if (cached.length > 0) {
@@ -74,6 +81,7 @@ export function BuyerHomePage() {
   }, [loadFeed]);
 
   const { pullY, refreshing, handlers } = usePullToRefresh(loadFeed);
+  const { swipeStyle, swipeHandlers } = useSwipeTabs(undefined, () => navigate('/profile'));
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -91,7 +99,9 @@ export function BuyerHomePage() {
   return (
     <div
       {...handlers}
-      className="transition-dissolve flex min-h-screen flex-col bg-white text-[#111111]"
+      {...swipeHandlers}
+      style={swipeStyle}
+      className="transition-dissolve flex min-h-screen flex-col bg-white text-[#111111] lg:mx-auto lg:my-6 lg:min-h-[820px] lg:max-w-lg lg:overflow-hidden lg:rounded-[40px] lg:shadow-2xl"
     >
       <ApkUpdateBanner />
 

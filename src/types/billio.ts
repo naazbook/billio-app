@@ -133,10 +133,13 @@ export function buildWhatsAppNudgeUrl(phone: string | null | undefined, orderNo:
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
-/** Export receipts to a clean UTF-8 CSV download (with BOM for Excel INR symbol support). */
+/** Export receipts to a clean UTF-8 CSV download (CWE-1236 formula-safe + Excel INR BOM). */
 export function exportReceiptsCsv(receipts: AdminReceiptItem[], filename = `billio-dispatches-${todayIsoDate()}.csv`): void {
   const escapeCell = (val: string | number | null | undefined) => {
-    const s = String(val ?? '');
+    let s = String(val ?? '');
+    if (/^[=+\-@\t\r]/.test(s)) {
+      s = `'${s}`;
+    }
     if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
     return s;
   };

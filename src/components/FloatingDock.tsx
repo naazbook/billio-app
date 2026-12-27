@@ -1,25 +1,26 @@
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ReceiptText, Users, User, Plus } from 'lucide-react';
-import { triggerHaptic } from '@/lib/platform';
+import { triggerFeedback } from '@/lib/feedback';
 
 interface FloatingDockProps {
   mode: 'admin' | 'buyer';
+  pendingCount?: number;
 }
 
-export function FloatingDock({ mode }: FloatingDockProps) {
+export function FloatingDock({ mode, pendingCount = 0 }: FloatingDockProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
   const items =
     mode === 'admin'
       ? [
-          { label: 'Feed', to: '/admin', icon: ReceiptText, active: pathname === '/admin' || pathname === '/' },
-          { label: 'Buyers', to: '/admin/buyers', icon: Users, active: pathname.startsWith('/admin/buyers') },
-          { label: 'Me', to: '/profile', icon: User, active: pathname.startsWith('/profile') },
+          { label: 'Feed', to: '/admin', icon: ReceiptText, active: pathname === '/admin' || pathname === '/', badge: 0 },
+          { label: 'Buyers', to: '/admin/buyers', icon: Users, active: pathname.startsWith('/admin/buyers'), badge: pendingCount },
+          { label: 'Me', to: '/profile', icon: User, active: pathname.startsWith('/profile'), badge: 0 },
         ]
       : [
-          { label: 'Receipts', to: '/buyer', icon: ReceiptText, active: pathname === '/buyer' || pathname === '/' },
-          { label: 'Me', to: '/profile', icon: User, active: pathname.startsWith('/profile') },
+          { label: 'Receipts', to: '/buyer', icon: ReceiptText, active: pathname === '/buyer' || pathname === '/', badge: 0 },
+          { label: 'Me', to: '/profile', icon: User, active: pathname.startsWith('/profile'), badge: 0 },
         ];
 
   return (
@@ -30,15 +31,17 @@ export function FloatingDock({ mode }: FloatingDockProps) {
       >
         {items.map((item) => {
           const Icon = item.icon;
+          const showDot = item.badge > 0;
           return (
             <button
               key={item.to}
               type="button"
               onClick={() => {
-                triggerHaptic(8);
+                triggerFeedback('tap');
                 navigate(item.to);
               }}
-              className={`press-tactile flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+              aria-label={showDot ? `${item.label}, ${item.badge} pending` : item.label}
+              className={`press-tactile relative flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
                 item.active
                   ? 'bg-white text-[#09090B] shadow-sm'
                   : 'text-zinc-300 hover:text-white'
@@ -47,6 +50,12 @@ export function FloatingDock({ mode }: FloatingDockProps) {
             >
               <Icon className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
               <span>{item.label}</span>
+              {showDot && (
+                <span
+                  className="absolute right-2 top-2 h-2 w-2 animate-pulse rounded-full bg-[#F59E0B] ring-2 ring-[#09090B]"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           );
         })}
@@ -56,11 +65,11 @@ export function FloatingDock({ mode }: FloatingDockProps) {
         <button
           type="button"
           onClick={() => {
-            triggerHaptic(12);
+            triggerFeedback('tap');
             navigate('/admin/scan');
           }}
           aria-label="Scan and dispatch receipt"
-          className="press-tactile pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#09090B] text-white shadow-[0_14px_40px_rgba(0,0,0,0.42)] ring-1 ring-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+          className="press-tactile pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#09090B] text-[#D1FADF] shadow-[0_14px_40px_rgba(0,0,0,0.42)] ring-1 ring-[#22C55E]/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
         >
           <Plus className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
         </button>

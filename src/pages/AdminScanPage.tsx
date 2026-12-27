@@ -14,9 +14,11 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AdminDesktopShell } from '@/components/AdminDesktopShell';
 import { captureReceiptImage } from '@/hooks/useMedia';
 import { useSwipeDownDismiss } from '@/hooks/useGestures';
 import { consumeSharedImage } from '@/lib/offlineCache';
+import { triggerFeedback } from '@/lib/feedback';
 import { compressImageFile, triggerHaptic } from '@/lib/platform';
 import {
   createReceiptSignedUrl,
@@ -56,7 +58,9 @@ export function AdminScanPage() {
   const [summaryText, setSummaryText] = useState('');
 
   const [buyers, setBuyers] = useState<Profile[]>([]);
+  const [buyersLoading, setBuyersLoading] = useState(true);
   const [zones, setZones] = useState<string[]>([]);
+  const [ocrStatusIdx, setOcrStatusIdx] = useState(0);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [keepBuyers, setKeepBuyers] = useState(false);
 
@@ -70,7 +74,10 @@ export function AdminScanPage() {
   const [relaySessionId, setRelaySessionId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured) {
+      setBuyersLoading(false);
+      return;
+    }
     void Promise.all([
       supabase
         .from('profiles')
@@ -79,11 +86,25 @@ export function AdminScanPage() {
         .eq('status', 'approved')
         .order('shop_name', { ascending: true }),
       fetchZonesConfig(),
-    ]).then(([{ data }, loadedZones]) => {
-      if (data) setBuyers(data as Profile[]);
-      setZones(loadedZones);
-    });
+    ])
+      .then(([{ data }, loadedZones]) => {
+        if (data) setBuyers(data as Profile[]);
+        setZones(loadedZones);
+      })
+      .finally(() => setBuyersLoading(false));
   }, []);
+
+  // Rotating engaging messages while OCR runs
+  useEffect(() => {
+    if (busyStep !== 'ocr') {
+      setOcrStatusIdx(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setOcrStatusIdx((i) => (i + 1) % 4);
+    }, 1150);
+    return () => clearInterval(timer);
+  }, [busyStep]);
 
   const runOcrForPath = useCallback(async (path: string) => {
     setBusyStep('ocr');
@@ -149,6 +170,25 @@ export function AdminScanPage() {
     },
     [runOcrForPath]
   );
+
+  // Revoke previous preview blob URL on retake or unmount
+  useEffect(() => {
+    return () => {
+      if (previewUrl && previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
+
+  // Allow Escape key to close QR Relay modal
+  useEffect(() => {
+    if (!relaySessionId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRelaySessionId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [relaySessionId]);
 
   // Pick up image shared via PWA share_target (/admin/scan?shared=1)
   useEffect(() => {
@@ -249,7 +289,13 @@ export function AdminScanPage() {
     channel
       .on('broadcast', { event: 'receipt_uploaded' }, async ({ payload }) => {
         const incomingPath = (payload as { image_path?: string })?.image_path;
-        if (!incomingPath) return;
+        if (
+          !incomingPath ||
+          !incomingPath.startsWith('receipts/') ||
+          incomingPath.includes('..')
+        ) {
+          return;
+        }
         setRelaySessionId(null);
         setImagePath(incomingPath);
         const signed = await createReceiptSignedUrl(incomingPath, 1800);
@@ -362,7 +408,7 @@ export function AdminScanPage() {
         const detail = await extractFunctionError(fnErr);
         throw new Error(detail);
       }
-      triggerHaptic(14);
+      triggerFeedback('success');
       if (scanNext) {
         const sentLabel = orderNo ? `#${orderNo}` : 'Receipt';
         resetForNextScan();
@@ -380,8 +426,8 @@ export function AdminScanPage() {
   const startRelaySession = () => {
     const id =
       typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID().slice(0, 8).toUpperCase()
-        : Math.random().toString(36).slice(2, 10).toUpperCase();
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
     setRelaySessionId(id);
   };
 
@@ -390,14 +436,22 @@ export function AdminScanPage() {
       ? `${window.location.origin}/scan-relay/${relaySessionId}`
       : '';
 
+  const ocrMessages = [
+    'Reading invoice photo...',
+    'Extracting order # & ₹ total...',
+    'Checking for duplicates...',
+    'Almost ready...',
+  ];
+
   return (
+    <AdminDesktopShell>
     <div
       style={{
         transform: dragging ? `translate3d(0, ${dragY}px, 0)` : undefined,
         opacity: dragging ? Math.max(0.55, 1 - dragY / 280) : undefined,
         transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease-out',
       }}
-      className="obsidian-emerald-card transition-sheet-up min-h-screen px-5 pb-12 pt-3 text-white safe-top safe-bottom"
+      className="obsidian-emerald-card transition-sheet-up min-h-screen px-5 pb-12 pt-3 text-white safe-top safe-bottom lg:px-8 lg:pt-7"
     >
       <div className="mx-auto max-w-md lg:max-w-5xl">
         {/* Swipe-Down Handle + Header */}
@@ -411,19 +465,22 @@ export function AdminScanPage() {
                 navigate('/admin');
               }}
               aria-label="Back to feed"
-              className="frosted-btn flex h-11 w-11 items-center justify-center rounded-full"
+              className="frosted-btn flex h-11 w-11 items-center justify-center rounded-full lg:hidden"
             >
               <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
-            <h1 className="text-base font-semibold tracking-[-0.02em]">Scan &amp; Dispatch</h1>
+            <h1 className="text-base font-semibold tracking-[-0.02em] lg:text-2xl">Scan &amp; Dispatch</h1>
             <button
               type="button"
               onClick={startRelaySession}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#22C55E]/35 bg-[#1C2F27] px-3 text-[11px] font-semibold text-[#D1FADF]"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#22C55E]/35 bg-[#1C2F27] px-3 text-[11px] font-semibold text-[#D1FADF] lg:hidden"
             >
               <QrCode className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
               <span>QR Relay</span>
             </button>
+            <span className="tabular-mono hidden text-[11px] text-zinc-400 lg:inline">
+              Ctrl+V to paste · Esc closes modals
+            </span>
           </div>
         </div>
 
@@ -477,10 +534,13 @@ export function AdminScanPage() {
               )}
 
               {(busyStep === 'uploading' || busyStep === 'ocr') && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/75 backdrop-blur-sm">
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 overflow-hidden bg-black/75 backdrop-blur-sm">
+                  {busyStep === 'ocr' && (
+                    <div className="ocr-laser-line pointer-events-none absolute inset-x-4 top-0 h-0.5 rounded-full bg-[#4ADE80] shadow-[0_0_16px_4px_rgba(74,222,128,0.65)]" />
+                  )}
                   <Loader2 className="h-6 w-6 animate-spin text-[#4ADE80]" strokeWidth={1.75} />
-                  <span className="text-xs font-medium">
-                    {busyStep === 'uploading' ? 'Uploading receipt...' : 'Extracting INR fields with OCR...'}
+                  <span className="tabular-mono text-xs font-medium text-[#D1FADF]">
+                    {busyStep === 'uploading' ? 'Uploading compressed JPEG...' : ocrMessages[ocrStatusIdx]}
                   </span>
                 </div>
               )}
@@ -533,30 +593,33 @@ export function AdminScanPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">Order #</label>
+                  <label htmlFor="scan-order-no" className="mb-1 block text-[11px] text-zinc-300">Order #</label>
                   <input
+                    id="scan-order-no"
                     type="text"
                     value={orderNo}
                     onChange={(e) => setOrderNo(e.target.value)}
                     placeholder="BL-1042"
-                    className="tabular-mono obsidian-ring w-full rounded-2xl bg-[#141417] px-3.5 py-3 text-sm text-white placeholder-zinc-600 outline-none focus:border-white/40"
+                    className="tabular-mono obsidian-ring h-11 w-full rounded-2xl bg-[#141417] px-3.5 text-sm text-white placeholder-zinc-400/70 outline-none focus:border-white/40"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">Receipt Date</label>
+                  <label htmlFor="scan-receipt-date" className="mb-1 block text-[11px] text-zinc-300">Receipt Date</label>
                   <input
+                    id="scan-receipt-date"
                     type="date"
                     value={receiptDate}
                     onChange={(e) => setReceiptDate(e.target.value)}
-                    className="tabular-mono obsidian-ring w-full rounded-2xl bg-[#141417] px-3.5 py-3 text-sm text-white outline-none focus:border-white/40"
+                    className="tabular-mono obsidian-ring h-11 w-full rounded-2xl bg-[#141417] px-3.5 text-sm text-white outline-none focus:border-white/40"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">Display Amount</label>
+                  <label htmlFor="scan-display-amt" className="mb-1 block text-[11px] text-zinc-300">Display Amount</label>
                   <input
+                    id="scan-display-amt"
                     type="text"
                     value={amount}
                     onChange={(e) => {
@@ -566,30 +629,32 @@ export function AdminScanPage() {
                       if (parsed != null) setAmountNumeric(String(parsed));
                     }}
                     placeholder="₹12,450"
-                    className="tabular-mono obsidian-ring w-full rounded-2xl bg-[#141417] px-3.5 py-3 text-sm text-white placeholder-zinc-600 outline-none focus:border-white/40"
+                    className="tabular-mono obsidian-ring h-11 w-full rounded-2xl bg-[#141417] px-3.5 text-sm text-white placeholder-zinc-400/70 outline-none focus:border-white/40"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] text-zinc-400">Numeric (INR)</label>
+                  <label htmlFor="scan-num-amt" className="mb-1 block text-[11px] text-zinc-300">Numeric (INR)</label>
                   <input
+                    id="scan-num-amt"
                     type="number"
                     step="0.01"
                     value={amountNumeric}
                     onChange={(e) => setAmountNumeric(e.target.value)}
                     placeholder="12450.00"
-                    className="tabular-mono obsidian-ring w-full rounded-2xl bg-[#141417] px-3.5 py-3 text-sm text-[#4ADE80] placeholder-zinc-600 outline-none focus:border-white/40"
+                    className="tabular-mono obsidian-ring h-11 w-full rounded-2xl bg-[#141417] px-3.5 text-sm text-[#4ADE80] placeholder-zinc-400/70 outline-none focus:border-white/40"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] text-zinc-400">Summary</label>
+                <label htmlFor="scan-summary" className="mb-1 block text-[11px] text-zinc-300">Summary</label>
                 <input
+                  id="scan-summary"
                   type="text"
                   value={summaryText}
                   onChange={(e) => setSummaryText(e.target.value)}
                   placeholder="e.g. 12 boxes NCERT Math & Fiction"
-                  className="obsidian-ring w-full rounded-2xl bg-[#141417] px-3.5 py-3 text-sm text-white placeholder-zinc-600 outline-none focus:border-white/40"
+                  className="obsidian-ring h-11 w-full rounded-2xl bg-[#141417] px-3.5 text-sm text-white placeholder-zinc-400/70 outline-none focus:border-white/40"
                 />
               </div>
             </div>
@@ -626,19 +691,25 @@ export function AdminScanPage() {
               )}
 
               <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
-                {buyers.length === 0 ? (
-                  <div className="obsidian-ring rounded-2xl bg-[#141417] p-4 text-center text-xs text-zinc-500">
+                {buyersLoading ? (
+                  <>
+                    <div className="shimmer-dark h-14 rounded-2xl" />
+                    <div className="shimmer-dark h-14 rounded-2xl" />
+                  </>
+                ) : buyers.length === 0 ? (
+                  <div className="obsidian-ring rounded-2xl bg-[#141417] p-4 text-center text-xs text-zinc-400">
                     No approved buyers yet. Approve buyers in the Buyers tab first.
                   </div>
                 ) : (
                   buyers.map((buyer) => {
                     const selected = selectedIds.has(buyer.id);
+                    const subParts = [buyer.zone || 'No zone', buyer.full_name?.trim()].filter(Boolean);
                     return (
                       <button
                         key={buyer.id}
                         type="button"
                         onClick={() => toggleBuyer(buyer.id)}
-                        className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-3 text-left transition-colors ${
+                        className={`press-tactile flex w-full items-center justify-between rounded-2xl px-3.5 py-3 text-left transition-colors ${
                           selected
                             ? 'bg-white text-[#09090B]'
                             : 'obsidian-ring bg-[#141417] text-white'
@@ -648,8 +719,8 @@ export function AdminScanPage() {
                           <p className="truncate text-sm font-medium">
                             {buyer.shop_name || buyer.full_name || buyer.email}
                           </p>
-                          <p className={`text-[11px] ${selected ? 'text-zinc-600' : 'text-zinc-500'}`}>
-                            {buyer.zone || 'No zone'} · {buyer.full_name}
+                          <p className={`text-[11px] ${selected ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                            {subParts.join(' · ')}
                           </p>
                         </div>
                         <span
@@ -727,7 +798,12 @@ export function AdminScanPage() {
 
       {/* Phone-to-PC Live Scan Relay QR Modal (Figma U09) */}
       {relaySessionId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-5 backdrop-blur-sm">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Scan with phone QR relay"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-5 backdrop-blur-sm"
+        >
           <div className="obsidian-ring transition-fade-scale w-full max-w-sm rounded-3xl bg-[#09090B] p-6 text-center text-white shadow-2xl">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-[#4ADE80]">
@@ -744,20 +820,24 @@ export function AdminScanPage() {
               </button>
             </div>
 
-            <div className="mx-auto mt-5 w-fit rounded-3xl bg-white p-4 shadow-xl">
-              <QRCodeSVG value={relayUrl} size={184} bgColor="#FFFFFF" fgColor="#09090B" />
+            <div className="relative mx-auto mt-5 w-fit">
+              <div className="radar-ring pointer-events-none absolute -inset-2 rounded-[30px] border-2 border-[#4ADE80]/45" />
+              <div className="relative rounded-3xl bg-white p-4 shadow-xl">
+                <QRCodeSVG value={relayUrl} size={184} bgColor="#FFFFFF" fgColor="#09090B" />
+              </div>
             </div>
 
-            <p className="mt-4 text-sm font-semibold">Scan with your phone camera</p>
+            <p className="mt-5 text-sm font-semibold">Scan with your phone camera</p>
             <p className="mt-1 text-xs text-zinc-400">
               Sign in as Admin on your phone if prompted. Photos snap straight into this PC screen for OCR.
             </p>
-            <p className="tabular-mono mt-3 text-[10px] text-zinc-500">
-              SESSION · RELAY-{relaySessionId}
+            <p className="tabular-mono mt-3 text-[10px] text-zinc-400">
+              SESSION · RELAY-{relaySessionId.slice(0, 8).toUpperCase()}
             </p>
           </div>
         </div>
       )}
     </div>
+    </AdminDesktopShell>
   );
 }

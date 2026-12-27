@@ -22,6 +22,8 @@ export default defineConfig({
         'billio-wordmark.svg',
         'apple-touch-icon.png',
         'billio-og.png',
+        'sounds/billio_admin.mp3',
+        'sounds/billio_receipt.wav',
       ],
       manifest: {
         name: 'Billio — Receipt & Dispatch',
@@ -44,7 +46,13 @@ export default defineConfig({
             src: '/pwa-icon-512.png',
             sizes: '512x512',
             type: 'image/png',
-            purpose: 'any maskable',
+            purpose: 'any',
+          },
+          {
+            src: '/pwa-icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
           },
         ],
         shortcuts: [

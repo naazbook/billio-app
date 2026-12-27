@@ -1,4 +1,4 @@
-import { corsHeaders, jsonResponse, requireAdmin } from '../_shared/auth.ts';
+import { getCorsHeaders, isValidReceiptPath, jsonResponse, requireAdmin } from '../_shared/auth.ts';
 import { sendPushToDevices } from '../_shared/push.ts';
 
 interface DispatchBody {
@@ -10,6 +10,8 @@ interface DispatchBody {
   image_path: string;
   recipient_ids: string[];
 }
+
+const MAX_RECIPIENTS = 200;
 
 function parseNumericAmount(raw: string): number | null {
   if (!raw) return null;
@@ -25,19 +27,26 @@ function parseNumericAmount(raw: string): number | null {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return new Response('ok', { headers: getCorsHeaders(req) });
   }
 
   try {
     const { user, adminClient } = await requireAdmin(req);
     const body = (await req.json()) as Partial<DispatchBody>;
 
-    if (!body.image_path || !Array.isArray(body.recipient_ids) || body.recipient_ids.length === 0) {
-      return jsonResponse({ error: 'image_path and non-empty recipient_ids are required' }, 400);
+    if (!isValidReceiptPath(body.image_path)) {
+      return jsonResponse({ error: 'Invalid receipt image_path' }, 400, req);
+    }
+    if (!Array.isArray(body.recipient_ids) || body.recipient_ids.length === 0) {
+      return jsonResponse({ error: 'Non-empty recipient_ids are required' }, 400, req);
     }
 
-    const uniqueRecipients = Array.from(new Set(body.recipient_ids));
-    const amountStr = (body.amount ?? '').trim();
+    const uniqueRecipients = Array.from(new Set(body.recipient_ids.filter((x) => typeof x === 'string' && x.length > 0)));
+    if (uniqueRecipients.length === 0 || uniqueRecipients.length > MAX_RECIPIENTS) {
+      return jsonResponse({ error: `recipient_ids must contain 1–${MAX_RECIPIENTS} valid user IDs` }, 400, req);
+    }
+
+    const amountStr = (body.amount ?? '').trim().slice(0, 48);
     const numericAmount =
       typeof body.amount_numeric === 'number' && Number.isFinite(body.amount_numeric) && body.amount_numeric >= 0
         ? Math.round(body.amount_numeric * 100) / 100
@@ -52,21 +61,22 @@ Deno.serve(async (req) => {
       .from('receipts')
       .insert({
         created_by: user.id,
-        order_no: (body.order_no ?? '').trim(),
+        order_no: (body.order_no ?? '').trim().slice(0, 64),
         amount: amountStr,
         amount_numeric: numericAmount,
         receipt_date: receiptDate,
-        summary_text: (body.summary_text ?? '').trim(),
+        summary_text: (body.summary_text ?? '').trim().slice(0, 240),
         image_path: body.image_path,
       })
       .select('id, order_no, amount, amount_numeric, receipt_date, summary_text, image_path, created_at')
       .single();
 
     if (receiptErr || !receipt) {
-      return jsonResponse({ error: receiptErr?.message ?? 'Failed to insert receipt' }, 500);
+      console.error('receipt insert error:', receiptErr);
+      return jsonResponse({ error: 'Failed to create receipt' }, 500, req);
     }
 
-    // 2. Insert recipients
+    // 2. Insert recipients (roll back receipt row on failure to prevent orphans)
     const recipientRows = uniqueRecipients.map((uid) => ({
       receipt_id: receipt.id,
       user_id: uid,
@@ -77,7 +87,9 @@ Deno.serve(async (req) => {
       .insert(recipientRows);
 
     if (recErr) {
-      return jsonResponse({ error: recErr.message }, 500);
+      console.error('recipient insert error:', recErr);
+      await adminClient.from('receipts').delete().eq('id', receipt.id);
+      return jsonResponse({ error: 'Failed to assign recipients' }, 500, req);
     }
 
     // 3. Fetch target devices and dispatch high-priority push
@@ -105,13 +117,17 @@ Deno.serve(async (req) => {
       adminClient
     );
 
-    return jsonResponse({
-      receipt,
-      recipients_count: uniqueRecipients.length,
-      push: pushResult,
-    });
+    return jsonResponse(
+      {
+        receipt,
+        recipients_count: uniqueRecipients.length,
+        push: pushResult,
+      },
+      200,
+      req
+    );
   } catch (err) {
     const e = err as { status?: number; message?: string };
-    return jsonResponse({ error: e.message ?? 'Unexpected dispatch error' }, e.status ?? 500);
+    return jsonResponse({ error: e.message ?? 'Unexpected dispatch error' }, e.status ?? 500, req);
   }
 });

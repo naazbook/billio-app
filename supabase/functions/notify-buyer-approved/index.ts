@@ -1,4 +1,4 @@
-import { corsHeaders, jsonResponse, requireAdmin } from '../_shared/auth.ts';
+import { getCorsHeaders, jsonResponse, requireAdmin } from '../_shared/auth.ts';
 import { sendPushToDevices } from '../_shared/push.ts';
 
 interface ApproveBody {
@@ -7,15 +7,15 @@ interface ApproveBody {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders });
+    return new Response('ok', { headers: getCorsHeaders(req) });
   }
 
   try {
     const { adminClient } = await requireAdmin(req);
     const body = (await req.json()) as Partial<ApproveBody>;
 
-    if (!body.buyer_id) {
-      return jsonResponse({ error: 'buyer_id is required' }, 400);
+    if (!body.buyer_id || typeof body.buyer_id !== 'string') {
+      return jsonResponse({ error: 'buyer_id is required' }, 400, req);
     }
 
     const { data: buyer } = await adminClient
@@ -25,7 +25,11 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     if (!buyer) {
-      return jsonResponse({ error: 'Buyer profile not found' }, 404);
+      return jsonResponse({ error: 'Buyer profile not found' }, 404, req);
+    }
+
+    if (buyer.status !== 'approved') {
+      return jsonResponse({ error: 'Buyer is not approved yet' }, 409, req);
     }
 
     const { data: devices } = await adminClient
@@ -48,9 +52,9 @@ Deno.serve(async (req) => {
       adminClient
     );
 
-    return jsonResponse({ notified: true, push: pushResult });
+    return jsonResponse({ notified: true, push: pushResult }, 200, req);
   } catch (err) {
     const e = err as { status?: number; message?: string };
-    return jsonResponse({ error: e.message ?? 'Unexpected error' }, e.status ?? 500);
+    return jsonResponse({ error: e.message ?? 'Unexpected error' }, e.status ?? 500, req);
   }
 });

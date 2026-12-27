@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { App as CapApp } from '@capacitor/app';
 import { PushNotifications } from '@capacitor/push-notifications';
@@ -10,14 +10,24 @@ import { OnboardingPage } from '@/pages/OnboardingPage';
 import { WaitingRoomPage } from '@/pages/WaitingRoomPage';
 import { JoinPage } from '@/pages/JoinPage';
 import { AdminHomePage } from '@/pages/AdminHomePage';
-import { AdminScanPage } from '@/pages/AdminScanPage';
 import { AdminBuyersPage } from '@/pages/AdminBuyersPage';
 import { BuyerHomePage } from '@/pages/BuyerHomePage';
 import { ReceiptFocusPage } from '@/pages/ReceiptFocusPage';
 import { ProfilePage } from '@/pages/ProfilePage';
-import { ScanRelayPage } from '@/pages/ScanRelayPage';
+import { PrivacyPolicyPage } from '@/pages/PrivacyPolicyPage';
+import { TermsPage } from '@/pages/TermsPage';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { SplashScreen } from '@/components/SplashScreen';
-import { PrototypePreviewPage } from '@/pages/PrototypePreviewPage';
+
+const AdminScanPage = lazy(() =>
+  import('@/pages/AdminScanPage').then((m) => ({ default: m.AdminScanPage }))
+);
+const ScanRelayPage = lazy(() =>
+  import('@/pages/ScanRelayPage').then((m) => ({ default: m.ScanRelayPage }))
+);
+const PrototypePreviewPage = lazy(() =>
+  import('@/pages/PrototypePreviewPage').then((m) => ({ default: m.PrototypePreviewPage }))
+);
 
 const POST_AUTH_KEY = 'billio_post_auth_path';
 
@@ -124,7 +134,7 @@ function ProtectedRoute({
   children: React.ReactNode;
   requireAdmin?: boolean;
 }) {
-  const { user, profile, loading } = useAuth();
+  const { user, profile, profileError, loading } = useAuth();
   const location = useLocation();
 
   useEffect(() => {
@@ -135,9 +145,10 @@ function ProtectedRoute({
 
   if (loading) return <LoadingScreen />;
   if (!user) return <Navigate to="/" replace />;
+  if (profileError) return <ProfileErrorScreen message={profileError} />;
   if (!profile) return <LoadingScreen />;
 
-  if (requireAdmin && profile.role !== 'admin') {
+  if (requireAdmin && (profile.role !== 'admin' || profile.status !== 'approved')) {
     return <Navigate to="/" replace />;
   }
   if (!requireAdmin && profile.role === 'buyer' && profile.status !== 'approved') {
@@ -220,81 +231,98 @@ function DeepLinkListener() {
 
 export function App() {
   return (
-    <AuthProvider>
-      <SplashScreen />
-      <BrowserRouter>
-        <DeepLinkListener />
-        <Routes>
-          <Route path="/join" element={<JoinPage />} />
-          <Route path="/preview" element={<PrototypePreviewPage />} />
-          <Route path="/" element={<RootGate />} />
+    <ErrorBoundary>
+      <AuthProvider>
+        <SplashScreen />
+        <BrowserRouter>
+          <DeepLinkListener />
+          <Suspense fallback={<LoadingScreen />}>
+            <Routes>
+              <Route path="/join" element={<JoinPage />} />
+              <Route path="/privacy" element={<PrivacyPolicyPage />} />
+              <Route path="/terms" element={<TermsPage />} />
+              <Route
+                path="/preview"
+                element={
+                  import.meta.env.DEV ? (
+                    <PrototypePreviewPage />
+                  ) : (
+                    <ProtectedRoute requireAdmin>
+                      <PrototypePreviewPage />
+                    </ProtectedRoute>
+                  )
+                }
+              />
+              <Route path="/" element={<RootGate />} />
 
-          {/* Admin Routes */}
-          <Route
-            path="/admin"
-            element={
-              <ProtectedRoute requireAdmin>
-                <AdminHomePage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/scan"
-            element={
-              <ProtectedRoute requireAdmin>
-                <AdminScanPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/buyers"
-            element={
-              <ProtectedRoute requireAdmin>
-                <AdminBuyersPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/scan-relay/:sessionId"
-            element={
-              <ProtectedRoute requireAdmin>
-                <ScanRelayPage />
-              </ProtectedRoute>
-            }
-          />
+              {/* Admin Routes */}
+              <Route
+                path="/admin"
+                element={
+                  <ProtectedRoute requireAdmin>
+                    <AdminHomePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/scan"
+                element={
+                  <ProtectedRoute requireAdmin>
+                    <AdminScanPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/buyers"
+                element={
+                  <ProtectedRoute requireAdmin>
+                    <AdminBuyersPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/scan-relay/:sessionId"
+                element={
+                  <ProtectedRoute requireAdmin>
+                    <ScanRelayPage />
+                  </ProtectedRoute>
+                }
+              />
 
-          {/* Buyer Routes */}
-          <Route
-            path="/buyer"
-            element={
-              <ProtectedRoute>
-                <BuyerHomePage />
-              </ProtectedRoute>
-            }
-          />
+              {/* Buyer Routes */}
+              <Route
+                path="/buyer"
+                element={
+                  <ProtectedRoute>
+                    <BuyerHomePage />
+                  </ProtectedRoute>
+                }
+              />
 
-          {/* Shared Protected Routes */}
-          <Route
-            path="/receipt/:id"
-            element={
-              <ProtectedRoute>
-                <ReceiptFocusPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/profile"
-            element={
-              <ProtectedRoute>
-                <ProfilePage />
-              </ProtectedRoute>
-            }
-          />
+              {/* Shared Protected Routes */}
+              <Route
+                path="/receipt/:id"
+                element={
+                  <ProtectedRoute>
+                    <ReceiptFocusPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/profile"
+                element={
+                  <ProtectedRoute>
+                    <ProfilePage />
+                  </ProtectedRoute>
+                }
+              />
 
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
+        </BrowserRouter>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
 
