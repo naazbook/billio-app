@@ -105,24 +105,36 @@ export function AdminDesktopShell({ children, pendingCount = 0 }: AdminDesktopSh
           </nav>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            triggerFeedback('tap');
-            navigate('/profile');
-          }}
-          className="obsidian-ring flex w-full items-center gap-3 rounded-2xl bg-white/[0.04] p-2.5 text-left transition-colors hover:bg-white/[0.09]"
-        >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1C2F27] text-xs font-semibold text-[#D1FADF] ring-1 ring-white/15">
-            {initials}
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-white">
-              {profile?.shop_name || profile?.full_name || 'Admin'}
-            </p>
-            <p className="truncate text-[10px] text-zinc-400">{profile?.email}</p>
-          </div>
-        </button>
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              triggerFeedback('tap');
+              navigate('/profile');
+            }}
+            className="obsidian-ring flex w-full items-center gap-3 rounded-2xl bg-white/[0.04] p-2.5 text-left transition-colors hover:bg-white/[0.09]"
+          >
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1C2F27] text-xs font-semibold text-[#D1FADF] ring-1 ring-white/15">
+              {initials}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-white">
+                {profile?.shop_name || profile?.full_name || 'Admin'}
+              </p>
+              <p className="truncate text-[10px] text-zinc-400">{profile?.email}</p>
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              triggerFeedback('tap');
+              navigate('/about');
+            }}
+            className="w-full px-2 py-1 text-center text-[11px] text-zinc-400 transition-colors hover:text-[#D1FADF]"
+          >
+            Built by Arif · Updates
+          </button>
+        </div>
       </aside>
 
       {/* Main Content Area */}

@@ -210,6 +210,9 @@ export function AuthPage() {
             <Link to="/terms" className="hover:text-[#111111] hover:underline">
               Terms
             </Link>
+            <Link to="/about" className="hover:text-[#111111] hover:underline">
+              Built by Arif
+            </Link>
           </div>
         </div>
       </div>

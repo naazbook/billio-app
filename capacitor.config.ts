@@ -14,6 +14,10 @@ const config: CapacitorConfig = {
     Camera: {
       permissions: ['camera', 'photos'],
     },
+    CapacitorUpdater: {
+      autoUpdate: false,
+      statsUrl: '',
+    },
   },
   android: {
     backgroundColor: '#09090B',

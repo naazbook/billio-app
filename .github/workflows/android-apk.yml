@@ -12,6 +12,9 @@ on:
       - 'android/**'
       - '.github/workflows/android-apk.yml'
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -92,3 +95,17 @@ jobs:
           name: billio-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Publish permanent latest APK release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk billio-latest.apk
+          if gh release view v1.1.0 >/dev/null 2>&1; then
+            gh release upload v1.1.0 billio-latest.apk --clobber
+          else
+            gh release create v1.1.0 billio-latest.apk \
+              --title "Billio v1.1.0 (Latest Android APK)" \
+              --notes "Latest self-updating Billio Android APK (v1.1.0). Install once — future UI and feature updates pull automatically over the air." \
+              --latest
+          fi

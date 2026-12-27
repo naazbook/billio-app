@@ -2,7 +2,7 @@
 
 > **Scope Rule:** Everything in this document stays strictly inside Billio's existing mission and architecture — a **zero-VPS, $0-cost receipt & dispatch distribution app** for book distributors and their bookstore buyers (`React 18 + Vite 6 + Tailwind 3 + Capacitor 6 + Supabase + FCM/VAPID + Gemini OCR`).
 >
-> **Status:** Planning document only. No application code, database migrations, or deployments have been modified yet.
+> **Status:** **Implemented & Deployed** (Phases 1–3, Security Batch A, Compliance/Accuracy Batch B, Compact `2×2`/`4×1` Widgets & Unseen Digest Batch C, Custom `_v2` Notification Tones, Admin-only Desktop Shell, Spring Motion & Live Browser Retest). Remaining optional items are listed at the bottom.
 
 ---
 

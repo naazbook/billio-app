@@ -328,13 +328,17 @@ export function ProfilePage() {
               Sign Out
             </button>
 
-            <div className="flex items-center justify-center gap-4 pt-1 text-xs text-zinc-600">
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-1 text-xs text-zinc-600">
+              <Link to="/about" className="font-medium text-[#111111] hover:underline">
+                About &amp; Updates · Arif
+              </Link>
+              <span>·</span>
               <Link to="/privacy" className="hover:text-[#111111] hover:underline">
-                Privacy Policy
+                Privacy
               </Link>
               <span>·</span>
               <Link to="/terms" className="hover:text-[#111111] hover:underline">
-                Terms of Service
+                Terms
               </Link>
             </div>
 

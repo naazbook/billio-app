@@ -16,7 +16,9 @@ import { ReceiptFocusPage } from '@/pages/ReceiptFocusPage';
 import { ProfilePage } from '@/pages/ProfilePage';
 import { PrivacyPolicyPage } from '@/pages/PrivacyPolicyPage';
 import { TermsPage } from '@/pages/TermsPage';
+import { AboutPage } from '@/pages/AboutPage';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { OtaUpdateBanner } from '@/components/OtaUpdateBanner';
 import { SplashScreen } from '@/components/SplashScreen';
 
 const AdminScanPage = lazy(() =>
@@ -234,11 +236,13 @@ export function App() {
     <ErrorBoundary>
       <AuthProvider>
         <SplashScreen />
+        <OtaUpdateBanner />
         <BrowserRouter>
           <DeepLinkListener />
           <Suspense fallback={<LoadingScreen />}>
             <Routes>
               <Route path="/join" element={<JoinPage />} />
+              <Route path="/about" element={<AboutPage />} />
               <Route path="/privacy" element={<PrivacyPolicyPage />} />
               <Route path="/terms" element={<TermsPage />} />
               <Route
