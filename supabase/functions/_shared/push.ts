@@ -12,7 +12,8 @@ export interface PushPayload {
   body: string;
   url: string;
   tag?: string;
-  channelId?: 'billio_receipts' | 'billio_admin';
+  channelId?: 'billio_receipts_v2' | 'billio_admin_v2';
+  sound?: string;
   priority?: 'HIGH' | 'NORMAL';
   badgeCount?: number;
 }
@@ -98,7 +99,9 @@ export async function sendPushToDevices(
   const errors: string[] = [];
   const staleIds: string[] = [];
 
-  const channelId = payload.channelId ?? 'billio_receipts';
+  const channelId = payload.channelId ?? 'billio_receipts_v2';
+  const soundName =
+    payload.sound ?? (channelId === 'billio_admin_v2' ? 'billio_admin' : 'billio_receipt');
   const priority = payload.priority ?? 'HIGH';
   const cleanPath = payload.url.startsWith('/') ? payload.url : `/${payload.url}`;
   const deepLink = `billio://${cleanPath.replace(/^\/+/, '')}`;
@@ -145,7 +148,7 @@ export async function sendPushToDevices(
                   priority,
                   notification: {
                     channel_id: channelId,
-                    sound: 'default',
+                    sound: soundName,
                     color: '#22C55E',
                     tag: payload.tag ?? 'billio-notification',
                     default_vibrate_timings: true,

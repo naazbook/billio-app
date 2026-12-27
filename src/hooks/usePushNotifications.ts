@@ -51,24 +51,24 @@ export function usePushNotifications(userId: string | undefined, onNavigate?: (u
           return false;
         }
 
-        // Create both notification channels matching Edge Function channel_id values
+        // Create v2 notification channels with custom Billio tones (Android locks sound per channel ID)
         try {
           await PushNotifications.createChannel({
-            id: 'billio_receipts',
+            id: 'billio_receipts_v2',
             name: 'Receipts & Dispatches',
             description: 'Instant receipt dispatches and approval alerts',
             importance: 5,
             visibility: 1,
-            sound: 'default',
+            sound: 'billio_receipt',
             vibration: true,
           });
           await PushNotifications.createChannel({
-            id: 'billio_admin',
+            id: 'billio_admin_v2',
             name: 'Buyer Requests',
             description: 'New bookstore signup and approval requests',
             importance: 4,
             visibility: 1,
-            sound: 'default',
+            sound: 'billio_admin',
             vibration: true,
           });
         } catch {

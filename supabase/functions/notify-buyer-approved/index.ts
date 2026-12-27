@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
         body: `${shop} is now active. New receipts will arrive here instantly.`,
         url: '/buyer',
         tag: `approved-${buyer.id}`,
-        channelId: 'billio_receipts',
+        channelId: 'billio_receipts_v2',
         priority: 'HIGH',
       },
       adminClient

@@ -99,7 +99,7 @@ Deno.serve(async (req) => {
         body: [amtLabel, receipt.summary_text].filter(Boolean).join(' — ') || 'Tap to view receipt',
         url: `/receipt/${receipt.id}`,
         tag: `receipt-${receipt.id}`,
-        channelId: 'billio_receipts',
+        channelId: 'billio_receipts_v2',
         priority: 'HIGH',
       },
       adminClient

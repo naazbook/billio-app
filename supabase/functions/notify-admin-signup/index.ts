@@ -62,7 +62,7 @@ Deno.serve(async (req) => {
         body: `${shop}${zonePart} wants access — Tap to review.`,
         url: '/admin/buyers?tab=pending',
         tag: `signup-${record.id ?? Date.now()}`,
-        channelId: 'billio_admin',
+        channelId: 'billio_admin_v2',
         priority: 'HIGH',
       },
       adminClient
