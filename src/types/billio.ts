@@ -27,11 +27,16 @@ export interface Receipt {
   created_at: string;
 }
 
+export type BuyerReceiptStatus = 'sent' | 'confirmed' | 'issue';
+
 export interface ReceiptRecipient {
   id: string;
   receipt_id: string;
   user_id: string;
   read_at: string | null;
+  buyer_status?: BuyerReceiptStatus;
+  confirmed_at?: string | null;
+  buyer_note?: string | null;
 }
 
 export interface ReceiptRecipientDetail extends ReceiptRecipient {
@@ -44,6 +49,8 @@ export interface ReceiptRecipientDetail extends ReceiptRecipient {
 export interface AdminReceiptItem extends Receipt {
   total_recipients: number;
   seen_count: number;
+  confirmed_count: number;
+  issue_count: number;
   zones: string[];
   shop_names: string[];
   signed_url?: string | null;
@@ -52,6 +59,9 @@ export interface AdminReceiptItem extends Receipt {
 export interface BuyerReceiptItem extends Receipt {
   recipient_row_id: string;
   read_at: string | null;
+  buyer_status?: BuyerReceiptStatus;
+  confirmed_at?: string | null;
+  buyer_note?: string | null;
   signed_url?: string | null;
 }
 

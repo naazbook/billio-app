@@ -15,6 +15,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { AdminDesktopShell } from '@/components/AdminDesktopShell';
 import { ApkUpdateBanner } from '@/components/ApkUpdateBanner';
+import { CoachTip, useCoachTour, type CoachStep } from '@/components/CoachTip';
 import { FloatingDock } from '@/components/FloatingDock';
 import { ObsidianArcs } from '@/components/ObsidianArcs';
 import { useAuth } from '@/context/AuthContext';
@@ -196,17 +197,33 @@ export function AdminHomePage() {
 
       const receiptRows = rawReceipts ?? [];
       const receiptIds = receiptRows.map((r) => r.id);
-      const recipientsByReceipt = new Map<string, Array<{ user_id: string; read_at: string | null }>>();
+      const recipientsByReceipt = new Map<
+        string,
+        Array<{ user_id: string; read_at: string | null; buyer_status?: string }>
+      >();
 
       if (receiptIds.length > 0) {
-        const { data: recs } = await supabase
+        const { data: recs, error: recsErr } = await supabase
           .from('receipt_recipients')
-          .select('receipt_id, user_id, read_at')
+          .select('receipt_id, user_id, read_at, buyer_status')
           .in('receipt_id', receiptIds);
 
-        for (const r of recs ?? []) {
+        const sourceRows = recsErr
+          ? (
+              await supabase
+                .from('receipt_recipients')
+                .select('receipt_id, user_id, read_at')
+                .in('receipt_id', receiptIds)
+            ).data
+          : recs;
+
+        for (const r of sourceRows ?? []) {
           const list = recipientsByReceipt.get(r.receipt_id) ?? [];
-          list.push({ user_id: r.user_id, read_at: r.read_at });
+          list.push({
+            user_id: r.user_id,
+            read_at: r.read_at,
+            buyer_status: (r as { buyer_status?: string }).buyer_status ?? 'sent',
+          });
           recipientsByReceipt.set(r.receipt_id, list);
         }
       }
@@ -219,6 +236,8 @@ export function AdminHomePage() {
       const enriched: AdminReceiptItem[] = receiptRows.map((r) => {
         const list = recipientsByReceipt.get(r.id) ?? [];
         const seen = list.filter((item) => Boolean(item.read_at)).length;
+        const confirmed = list.filter((item) => item.buyer_status === 'confirmed').length;
+        const issues = list.filter((item) => item.buyer_status === 'issue').length;
         const rZones = Array.from(
           new Set(list.map((item) => zoneByUser.get(item.user_id)).filter(Boolean) as string[])
         );
@@ -229,6 +248,8 @@ export function AdminHomePage() {
           ...r,
           total_recipients: list.length,
           seen_count: seen,
+          confirmed_count: confirmed,
+          issue_count: issues,
           zones: rZones,
           shop_names: rShops,
           signed_url: signedMap.get(r.image_path) ?? null,
@@ -237,6 +258,34 @@ export function AdminHomePage() {
 
       setReceipts(enriched);
       setSelectedId((prev) => prev && enriched.some((x) => x.id === prev) ? prev : enriched[0]?.id ?? null);
+
+      // Push rich latest receipt snapshot to Android home screen widget
+      const latest = enriched[0];
+      const tIso = todayIsoDate();
+      const todaySumLocal = enriched.reduce((acc, r) => {
+        const d = r.receipt_date || r.created_at.slice(0, 10);
+        if (d !== tIso) return acc;
+        return acc + (typeof r.amount_numeric === 'number' ? r.amount_numeric : parseNumericAmount(r.amount) ?? 0);
+      }, 0);
+      const todayCntLocal = enriched.filter((r) => (r.receipt_date || r.created_at.slice(0, 10)) === tIso).length;
+      const effectiveToday = (stats && Number(stats.today_total ?? 0) > 0)
+        ? Number(stats.today_total)
+        : todaySumLocal;
+      syncAdminWidgetSnapshot({
+        totalSent: stats?.total_sent ?? enriched.length,
+        todayCount: todayCntLocal,
+        todayFormatted: formatInr(effectiveToday, true),
+        pendingCount: stats?.pending_count ?? pending.length,
+        latestOrder: latest?.order_no || undefined,
+        latestShop: latest?.shop_names[0] || undefined,
+        latestZone: latest?.zones[0] || undefined,
+        latestAmount:
+          latest?.amount ||
+          (latest?.amount_numeric != null ? formatInr(latest.amount_numeric) : undefined),
+        latestSeenRatio: latest ? `${latest.seen_count}/${latest.total_recipients} Seen` : undefined,
+        latestTimeAgo: latest ? formatRelativeTime(latest.created_at) : undefined,
+        latestThumbUrl: latest?.signed_url || undefined,
+      });
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -317,8 +366,10 @@ export function AdminHomePage() {
     return { todayTotal: tSum, monthTotal: mSum };
   }, [receipts]);
 
-  const displayTodayTotal = dbTodayTotal ?? todayTotal;
-  const displayMonthTotal = dbMonthTotal ?? monthTotal;
+  // Prefer server RPC totals when non-zero; fall back to client-parsed INR sums
+  // so legacy receipts without amount_numeric never show ₹0 falsely.
+  const displayTodayTotal = dbTodayTotal && dbTodayTotal > 0 ? dbTodayTotal : todayTotal;
+  const displayMonthTotal = dbMonthTotal && dbMonthTotal > 0 ? dbMonthTotal : monthTotal;
 
   const filteredReceipts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -356,6 +407,28 @@ export function AdminHomePage() {
     .toUpperCase();
 
   const inspectorAllUnread = inspectorRecipients.some((r) => !r.read_at);
+
+  const adminTourSteps: CoachStep[] = useMemo(
+    () => [
+      {
+        id: 'scan',
+        title: 'Dispatch in seconds',
+        body: 'Tap Scan to snap a bill, paste with Ctrl+V, or link your phone via QR.',
+      },
+      {
+        id: 'csv',
+        title: 'Export INR totals anytime',
+        body: 'Use the CSV button to download Excel-ready dispatch logs with ₹ amounts.',
+      },
+      {
+        id: 'confirm-track',
+        title: 'Buyer confirmations',
+        body: 'Every row tracks Seen, Confirmed, or Issue reports straight from your buyers.',
+      },
+    ],
+    []
+  );
+  const adminTour = useCoachTour('admin', loading ? [] : adminTourSteps);
 
   return (
     <AdminDesktopShell pendingCount={pendingCount}>
@@ -772,19 +845,27 @@ export function AdminHomePage() {
                             </span>
                             <span
                               className={`tabular-mono inline-flex shrink-0 items-center gap-1 font-medium ${
-                                allSeen
+                                item.issue_count > 0
                                   ? featuredMobile
-                                    ? 'text-[#4ADE80] lg:text-[#15803D]'
-                                    : 'text-[#15803D]'
-                                  : featuredMobile
-                                    ? 'text-zinc-300 lg:text-[#B45309]'
-                                    : 'text-[#B45309]'
-                              } ${isSelectedDesktop && allSeen ? 'lg:!text-[#4ADE80]' : ''} ${
-                                isSelectedDesktop && !allSeen ? 'lg:!text-[#FCD34D]' : ''
-                              }`}
+                                    ? 'text-[#FCA5A5] lg:text-[#B91C1C]'
+                                    : 'text-[#B91C1C]'
+                                  : allSeen
+                                    ? featuredMobile
+                                      ? 'text-[#4ADE80] lg:text-[#15803D]'
+                                      : 'text-[#15803D]'
+                                    : featuredMobile
+                                      ? 'text-zinc-300 lg:text-[#B45309]'
+                                      : 'text-[#B45309]'
+                              } ${isSelectedDesktop && item.issue_count > 0 ? 'lg:!text-[#FCA5A5]' : ''} ${
+                                isSelectedDesktop && item.issue_count === 0 && allSeen ? 'lg:!text-[#4ADE80]' : ''
+                              } ${isSelectedDesktop && item.issue_count === 0 && !allSeen ? 'lg:!text-[#FCD34D]' : ''}`}
                             >
                               <CheckCheck className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
-                              {item.seen_count}/{item.total_recipients} Seen
+                              {item.issue_count > 0
+                                ? `${item.issue_count} Issue`
+                                : item.confirmed_count > 0
+                                  ? `${item.confirmed_count}/${item.total_recipients} Confirmed`
+                                  : `${item.seen_count}/${item.total_recipients} Seen`}
                             </span>
                           </div>
                         </div>
@@ -952,7 +1033,16 @@ export function AdminHomePage() {
 
         {/* Mobile Floating Dock only (hidden on lg: where sidebar lives) */}
         <div className="lg:hidden">
-          <FloatingDock mode="admin" pendingCount={pendingCount} />
+          <CoachTip
+          step={adminTour.currentStep}
+          stepNumber={adminTour.stepNumber}
+          totalSteps={adminTour.totalSteps}
+          isLast={adminTour.isLast}
+          onNext={adminTour.next}
+          onSkip={adminTour.skip}
+        />
+
+        <FloatingDock mode="admin" pendingCount={pendingCount} />
         </div>
       </div>
     </AdminDesktopShell>

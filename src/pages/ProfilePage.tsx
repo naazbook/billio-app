@@ -1,7 +1,28 @@
-import { Bell, LogOut, Share2, Shield, CheckCircle2, Smartphone, Volume2, Moon, Vibrate, Trash2, Loader2 } from 'lucide-react';
+import {
+  Bell,
+  ChevronRight,
+  ChevronDown,
+  Globe,
+  Heart,
+  HelpCircle,
+  Lock,
+  LogOut,
+  MapPin,
+  Moon,
+  Shield,
+  Share2,
+  Sparkles,
+  Sun,
+  Trash2,
+  Loader2,
+  Volume2,
+  Vibrate,
+  BarChart3,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AdminDesktopShell } from '@/components/AdminDesktopShell';
+import { resetAllCoachTours } from '@/components/CoachTip';
 import { FloatingDock } from '@/components/FloatingDock';
 import { ObsidianArcs } from '@/components/ObsidianArcs';
 import { useAuth } from '@/context/AuthContext';
@@ -9,7 +30,9 @@ import { useSwipeTabs } from '@/hooks/useGestures';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { clearOfflineCache } from '@/lib/offlineCache';
 import { supabase } from '@/lib/supabase';
+import { getSavedTheme, toggleThemeWithReveal, type BillioTheme } from '@/lib/theme';
 import {
+  isHapticsSupported,
   loadFeedbackPrefs,
   playTonePreview,
   saveFeedbackPrefs,
@@ -20,7 +43,7 @@ import {
 import { APP_VERSION } from '@/types/billio';
 
 const TONE_OPTIONS: Array<{ id: AlertToneChoice; label: string; desc: string }> = [
-  { id: 'chime', label: 'Chime', desc: 'Crisp bill bell' },
+  { id: 'chime', label: 'Chime', desc: 'Crisp bell' },
   { id: 'ping', label: 'Soft Ping', desc: 'Warm two-note' },
   { id: 'vibrate', label: 'Vibrate', desc: 'Silent buzz' },
 ];
@@ -32,12 +55,20 @@ export function ProfilePage() {
     user?.id,
     (url) => navigate(url)
   );
+
+  const [theme, setTheme] = useState<BillioTheme>(() => getSavedTheme());
+  const [openSection, setOpenSection] = useState<'notifications' | 'privacy' | null>(null);
   const [copied, setCopied] = useState(false);
   const [previewPulse, setPreviewPulse] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<FeedbackPrefs>(() => loadFeedbackPrefs());
+
+  const hapticsSupported = isHapticsSupported();
+  const visibleToneOptions = hapticsSupported
+    ? TONE_OPTIONS
+    : TONE_OPTIONS.filter((opt) => opt.id !== 'vibrate');
 
   const isAdmin = profile?.role === 'admin';
   const dockMode = isAdmin ? 'admin' : 'buyer';
@@ -68,6 +99,13 @@ export function ProfilePage() {
     setTimeout(() => setPreviewPulse(false), 700);
   };
 
+  const handleThemeToggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const next: BillioTheme = theme === 'dark' ? 'light' : 'dark';
+    triggerFeedback('tap');
+    setTheme(next);
+    toggleThemeWithReveal(next, e);
+  };
+
   const shareLink = typeof window !== 'undefined' ? `${window.location.origin}/join` : '/join';
 
   const handleCopyShare = async () => {
@@ -79,6 +117,12 @@ export function ProfilePage() {
     } catch {
       navigate('/join');
     }
+  };
+
+  const handleReplayGuide = () => {
+    triggerFeedback('tap');
+    resetAllCoachTours();
+    navigate(isAdmin ? '/admin' : '/buyer');
   };
 
   const handleDeleteAccount = async () => {
@@ -105,291 +149,466 @@ export function ProfilePage() {
     <div
       {...swipeHandlers}
       style={swipeStyle}
-      className={`transition-dissolve flex min-h-screen flex-col bg-white text-[#111111] ${
-        isAdmin ? 'lg:bg-[#F4F4F5]' : 'lg:mx-auto lg:my-6 lg:min-h-[820px] lg:max-w-lg lg:overflow-hidden lg:rounded-[40px] lg:shadow-2xl'
+      className={`obsidian-emerald-card transition-dissolve flex min-h-screen flex-col text-white ${
+        isAdmin ? '' : 'lg:mx-auto lg:my-6 lg:min-h-[820px] lg:max-w-lg lg:overflow-hidden lg:rounded-[40px] lg:shadow-2xl'
       }`}
     >
-      <div className="px-2 pt-2 safe-top lg:px-8 lg:pt-7">
-        <header className="obsidian-emerald-card obsidian-ring relative overflow-hidden rounded-[40px] px-6 pt-7 pb-8 text-white shadow-[0_20px_50px_rgba(0,0,0,0.24)] lg:rounded-3xl lg:shadow-none">
-          <ObsidianArcs />
-          <div className="relative z-10 flex items-center gap-4">
+      <div className="relative overflow-hidden px-5 pb-32 pt-8 safe-top lg:px-8 lg:pb-12">
+        <ObsidianArcs />
+
+        <div className="relative z-10 mx-auto max-w-md space-y-5 lg:max-w-2xl">
+          {/* Centered Profile Hero (matches reference layout cleanly) */}
+          <header className="flex flex-col items-center text-center">
             {profile?.avatar_url ? (
               <img
                 src={profile.avatar_url}
                 alt={profile.full_name}
-                className="obsidian-ring h-16 w-16 rounded-full object-cover"
+                className="h-24 w-24 rounded-full object-cover ring-2 ring-[#6EE7B7]/35 shadow-[0_14px_38px_rgba(0,0,0,0.5)]"
               />
             ) : (
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-[#1C2F27] text-xl font-semibold text-[#D1FADF] ring-1 ring-white/15">
+              <div className="flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br from-[#1C4534] to-[#0D1E18] text-3xl font-semibold text-[#D1FADF] ring-2 ring-[#6EE7B7]/35 shadow-[0_14px_38px_rgba(0,0,0,0.5)]">
                 {initials}
               </div>
             )}
-            <div className="min-w-0">
-              <h1 className="truncate text-xl font-semibold tracking-[-0.02em]">
-                {profile?.shop_name || profile?.full_name || 'Billio User'}
-              </h1>
-              <p className="truncate text-xs text-zinc-300">{profile?.email}</p>
-              <div className="mt-2 flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#22C55E]/15 px-2.5 py-0.5 text-[11px] font-medium capitalize text-[#D1FADF] ring-1 ring-[#22C55E]/25">
-                  <Shield className="h-3 w-3" strokeWidth={1.5} aria-hidden="true" />
-                  {profile?.role === 'admin' ? 'Admin' : 'Buyer'}
+
+            <h1 className="mt-4 text-2xl font-semibold tracking-[-0.02em] text-white">
+              {profile?.shop_name || profile?.full_name || 'Billio User'}
+            </h1>
+            <p className="mt-0.5 text-sm text-[#9FB0A8]">{profile?.email}</p>
+
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#4ADE80]/30 bg-[#22C55E]/15 px-3 py-1 text-xs font-medium text-[#86EFAC]">
+                <Shield className="h-3.5 w-3.5" strokeWidth={1.75} />
+                {isAdmin ? 'Admin' : 'Buyer'}
+              </span>
+              {profile?.zone && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 text-xs font-medium text-zinc-200">
+                  <MapPin className="h-3.5 w-3.5 text-zinc-300" strokeWidth={1.75} />
+                  {profile.zone}
                 </span>
-                {profile?.zone && (
-                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-zinc-200">
-                    {profile.zone}
-                  </span>
-                )}
-              </div>
-            </div>
-          </div>
-        </header>
-      </div>
-
-      <main className="flex-1 bg-white px-5 pb-28 pt-5 text-[#111111] lg:bg-transparent lg:px-8 lg:pb-10 lg:pt-6">
-        <div className={`mx-auto max-w-md space-y-3 ${isAdmin ? 'lg:grid lg:max-w-none lg:grid-cols-2 lg:gap-5 lg:space-y-0' : ''}`}>
-          {/* Column 1 */}
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={() => {
-                triggerFeedback('tap');
-                void registerPush();
-              }}
-              className="press-tactile flex w-full items-center justify-between rounded-2xl bg-[#F4F4F5] p-4 text-left lg:bg-white lg:ring-1 lg:ring-zinc-200"
-            >
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#09090B] text-[#D1FADF]">
-                  <Bell className="h-4 w-4" strokeWidth={1.6} />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold">Push Notifications</p>
-                  <p className="text-xs text-zinc-500">
-                    {pushState === 'enabled'
-                      ? 'Active on this device'
-                      : pushState === 'denied'
-                        ? 'Blocked in browser/OS settings'
-                        : 'Tap to enable instant receipt alerts'}
-                  </p>
-                </div>
-              </div>
-              {pushState === 'enabled' && (
-                <CheckCircle2 className="h-5 w-5 text-[#22C55E]" strokeWidth={1.75} />
               )}
-            </button>
+            </div>
+          </header>
 
-            {pushError && (
-              <p className="rounded-xl bg-[#FEF3C7] px-3 py-2 text-xs text-[#92400E]">{pushError}</p>
-            )}
+          {/* Highlighted Account Overview Card */}
+          <button
+            type="button"
+            onClick={() => {
+              triggerFeedback('tap');
+              navigate(isAdmin ? '/admin' : '/buyer');
+            }}
+            className="emerald-highlight-card press-tactile flex w-full items-center gap-4 rounded-3xl px-5 py-4 text-left shadow-[0_14px_34px_rgba(0,0,0,0.35)]"
+          >
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#22C55E]/15 text-[#4ADE80]">
+              <BarChart3 className="h-5 w-5" strokeWidth={1.9} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-white">Account Overview</p>
+              <p className="text-xs text-[#9FB0A8]">
+                {isAdmin ? 'Dispatches, buyers & monthly totals' : 'Receipts, monthly spend & confirmations'}
+              </p>
+            </div>
+            <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" strokeWidth={1.75} />
+          </button>
 
-            {/* Alert Tone Preview & Picker */}
-            <div className="rounded-2xl bg-[#F4F4F5] p-4 lg:bg-white lg:ring-1 lg:ring-zinc-200">
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Volume2 className="h-4 w-4 text-[#09090B]" strokeWidth={1.75} />
-                  <div>
-                    <p className="text-sm font-semibold leading-tight">Alert Tone</p>
-                    <p className="text-[10px] text-zinc-500">In-app preview &amp; feedback</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => triggerPreview(prefs.tone)}
-                  className={`press-tactile rounded-full bg-[#09090B] px-3 py-1 text-[11px] font-semibold text-[#D1FADF] ${
-                    previewPulse ? 'tone-ripple' : ''
-                  }`}
-                >
-                  Preview
-                </button>
-              </div>
+          {/* Grouped App Settings List Card */}
+          <section className="space-y-2.5">
+            <h2 className="px-1 text-base font-semibold tracking-[-0.02em] text-white">
+              App Settings
+            </h2>
 
-              <div className="grid grid-cols-3 gap-2">
-                {TONE_OPTIONS.map((opt) => {
-                  const active = prefs.tone === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        updatePrefs({ tone: opt.id });
-                        triggerPreview(opt.id);
-                      }}
-                      className={`press-tactile rounded-xl px-2.5 py-2.5 text-left transition-colors ${
-                        active
-                          ? 'bg-[#09090B] text-white'
-                          : 'bg-white text-[#111111] ring-1 ring-zinc-300 hover:ring-zinc-400'
-                      }`}
-                    >
-                      <p className="text-xs font-semibold">{opt.label}</p>
-                      <p className={`text-[10px] ${active ? 'text-[#4ADE80]' : 'text-zinc-500'}`}>
-                        {opt.desc}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="mt-3 space-y-2.5 border-t border-zinc-200 pt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !prefs.hapticsEnabled;
-                    updatePrefs({ hapticsEnabled: next });
-                    if (next) triggerFeedback('tap');
-                  }}
-                  className="flex w-full items-center justify-between text-left"
-                >
-                  <span className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700">
-                    <Vibrate className="h-3.5 w-3.5" strokeWidth={1.6} />
-                    Haptic feedback
-                  </span>
-                  <span
-                    className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${
-                      prefs.hapticsEnabled ? 'bg-[#22C55E]' : 'bg-zinc-300'
-                    }`}
-                  >
-                    <span
-                      className={`h-4 w-4 rounded-full bg-white transition-transform ${
-                        prefs.hapticsEnabled ? 'translate-x-4' : 'translate-x-0'
-                      }`}
-                    />
-                  </span>
-                </button>
-
+            <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#0E1412]/85 backdrop-blur-md">
+              {/* Row 1: Notifications (collapsible) */}
+              <div className="border-b border-white/[0.07]">
                 <button
                   type="button"
                   onClick={() => {
                     triggerFeedback('tap');
-                    updatePrefs({ quietHoursEnabled: !prefs.quietHoursEnabled });
+                    setOpenSection((s) => (s === 'notifications' ? null : 'notifications'));
                   }}
-                  className="flex w-full items-center justify-between text-left"
+                  className="flex w-full items-center gap-3.5 px-4 py-4 text-left transition-colors hover:bg-white/[0.03]"
                 >
-                  <span className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700">
-                    <Moon className="h-3.5 w-3.5" strokeWidth={1.6} />
-                    Quiet hours (10 PM – 8 AM IST · saved locally)
-                  </span>
-                  <span
-                    className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${
-                      prefs.quietHoursEnabled ? 'bg-[#22C55E]' : 'bg-zinc-300'
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#22C55E]/12 text-[#6EE7B7]">
+                    <Bell className="h-5 w-5" strokeWidth={1.75} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-white">Notifications</p>
+                    <p className="text-xs text-[#8D9F97]">
+                      {pushState === 'enabled' ? 'Alerts active on this device' : 'Manage alerts, tones & feedback'}
+                    </p>
+                  </div>
+                  {pushState === 'enabled' && (
+                    <span className="rounded-full bg-[#22C55E]/18 px-2 py-0.5 text-[10px] font-semibold text-[#6EE7B7]">
+                      On
+                    </span>
+                  )}
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${
+                      openSection === 'notifications' ? 'rotate-180' : ''
                     }`}
-                  >
-                    <span
-                      className={`h-4 w-4 rounded-full bg-white transition-transform ${
-                        prefs.quietHoursEnabled ? 'translate-x-4' : 'translate-x-0'
-                      }`}
-                    />
-                  </span>
+                    strokeWidth={1.75}
+                  />
+                </button>
+
+                {openSection === 'notifications' && (
+                  <div className="space-y-3 border-t border-white/[0.06] bg-black/25 px-4 py-4">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerFeedback('tap');
+                        void registerPush();
+                      }}
+                      className="press-tactile flex w-full items-center justify-between rounded-2xl border border-[#4ADE80]/25 bg-[#22C55E]/10 px-4 py-3 text-left"
+                    >
+                      <span className="text-xs font-semibold text-[#D1FADF]">
+                        {pushState === 'enabled'
+                          ? 'Push alerts enabled — tap to re-sync'
+                          : pushState === 'denied'
+                            ? 'Blocked in browser / OS settings'
+                            : 'Enable instant receipt alerts'}
+                      </span>
+                      <span className="text-[11px] font-semibold text-[#6EE7B7]">
+                        {pushState === 'enabled' ? 'Active' : 'Enable'}
+                      </span>
+                    </button>
+
+                    {pushError && (
+                      <p className="rounded-xl bg-[#F59E0B]/15 px-3 py-2 text-[11px] text-[#FCD34D]">
+                        {pushError}
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="inline-flex items-center gap-2 text-xs font-medium text-zinc-200">
+                        <Volume2 className="h-3.5 w-3.5 text-[#6EE7B7]" strokeWidth={1.75} />
+                        Alert Tone
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => triggerPreview(prefs.tone)}
+                        className={`rounded-full bg-[#D1FADF] px-3 py-1 text-[10px] font-semibold text-[#09090B] ${
+                          previewPulse ? 'tone-ripple' : ''
+                        }`}
+                      >
+                        Preview
+                      </button>
+                    </div>
+
+                    <div className={`grid gap-2 ${visibleToneOptions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                      {visibleToneOptions.map((opt) => {
+                        const active = prefs.tone === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              updatePrefs({ tone: opt.id });
+                              triggerPreview(opt.id);
+                            }}
+                            className={`press-tactile rounded-xl px-2.5 py-2 text-left transition-colors ${
+                              active
+                                ? 'bg-[#D1FADF] text-[#09090B]'
+                                : 'bg-white/[0.05] text-zinc-200 ring-1 ring-white/10'
+                            }`}
+                          >
+                            <p className="text-[11px] font-semibold">{opt.label}</p>
+                            <p className={`text-[10px] ${active ? 'text-[#065F46]' : 'text-[#8D9F97]'}`}>
+                              {opt.desc}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-2.5 border-t border-white/[0.06] pt-3">
+                      {hapticsSupported ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !prefs.hapticsEnabled;
+                            updatePrefs({ hapticsEnabled: next });
+                            if (next) triggerFeedback('tap');
+                          }}
+                          className="flex w-full items-center justify-between text-left"
+                        >
+                          <span className="inline-flex items-center gap-2 text-xs text-zinc-200">
+                            <Vibrate className="h-3.5 w-3.5 text-zinc-400" strokeWidth={1.6} />
+                            Haptic feedback
+                          </span>
+                          <span
+                            className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${
+                              prefs.hapticsEnabled ? 'bg-[#22C55E]' : 'bg-white/20'
+                            }`}
+                          >
+                            <span
+                              className={`h-4 w-4 rounded-full bg-white transition-transform ${
+                                prefs.hapticsEnabled ? 'translate-x-4' : 'translate-x-0'
+                              }`}
+                            />
+                          </span>
+                        </button>
+                      ) : (
+                        <p className="flex items-center gap-2 text-[11px] text-[#8D9F97]">
+                          <Vibrate className="h-3.5 w-3.5 shrink-0 opacity-60" strokeWidth={1.6} />
+                          Vibration disabled automatically on this device/browser.
+                        </p>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => updatePrefs({ uiSoundsEnabled: !prefs.uiSoundsEnabled })}
+                        className="flex w-full items-center justify-between text-left"
+                      >
+                        <span className="inline-flex items-center gap-2 text-xs text-zinc-200">
+                          <Volume2 className="h-3.5 w-3.5 text-zinc-400" strokeWidth={1.6} />
+                          In-app success sounds
+                        </span>
+                        <span
+                          className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${
+                            prefs.uiSoundsEnabled ? 'bg-[#22C55E]' : 'bg-white/20'
+                          }`}
+                        >
+                          <span
+                            className={`h-4 w-4 rounded-full bg-white transition-transform ${
+                              prefs.uiSoundsEnabled ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => updatePrefs({ quietHoursEnabled: !prefs.quietHoursEnabled })}
+                        className="flex w-full items-center justify-between text-left"
+                      >
+                        <span className="inline-flex items-center gap-2 text-xs text-zinc-200">
+                          <Moon className="h-3.5 w-3.5 text-zinc-400" strokeWidth={1.6} />
+                          Quiet hours (10 PM – 8 AM)
+                        </span>
+                        <span
+                          className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${
+                            prefs.quietHoursEnabled ? 'bg-[#22C55E]' : 'bg-white/20'
+                          }`}
+                        >
+                          <span
+                            className={`h-4 w-4 rounded-full bg-white transition-transform ${
+                              prefs.quietHoursEnabled ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Row 2: Appearance (Theme toggle with circular expanding reveal!) */}
+              <div className="flex items-center gap-3.5 border-b border-white/[0.07] px-4 py-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-white">
+                  {theme === 'dark' ? (
+                    <Moon className="h-5 w-5 text-[#6EE7B7]" strokeWidth={1.75} />
+                  ) : (
+                    <Sun className="h-5 w-5 text-[#FCD34D]" strokeWidth={1.75} />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-white">Appearance</p>
+                  <p className="text-xs text-[#8D9F97]">Choose your theme</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleThemeToggle}
+                  aria-label="Toggle light or dark theme"
+                  className="press-tactile inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.07] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-white/[0.12]"
+                >
+                  {theme === 'dark' ? (
+                    <>
+                      <Moon className="h-3.5 w-3.5 text-[#6EE7B7]" strokeWidth={1.9} />
+                      Dark
+                    </>
+                  ) : (
+                    <>
+                      <Sun className="h-3.5 w-3.5 text-[#FCD34D]" strokeWidth={1.9} />
+                      Light
+                    </>
+                  )}
                 </button>
               </div>
-            </div>
-          </div>
 
-          {/* Column 2 */}
-          <div className="space-y-3">
-            <button
-              type="button"
-              onClick={handleCopyShare}
-              className="press-tactile flex w-full items-center justify-between rounded-2xl bg-[#F4F4F5] p-4 text-left lg:bg-white lg:ring-1 lg:ring-zinc-200"
-            >
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#09090B] ring-1 ring-zinc-200">
-                  <Share2 className="h-4 w-4" strokeWidth={1.5} />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold">Share Billio Link</p>
-                  <p className="tabular-mono text-xs text-zinc-500">
-                    {copied ? 'Copied /join link!' : '/join — QR & install instructions'}
-                  </p>
-                </div>
-              </div>
-            </button>
-
-            <div className="flex items-center justify-between rounded-2xl bg-[#F4F4F5] p-4 lg:bg-white lg:ring-1 lg:ring-zinc-200">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-[#09090B] ring-1 ring-zinc-200">
-                  <Smartphone className="h-4 w-4" strokeWidth={1.5} />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold">App Version</p>
-                  <p className="tabular-mono text-xs text-zinc-500">Billio v{APP_VERSION}</p>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={async () => {
-                triggerFeedback('warning');
-                await signOut();
-                navigate('/');
-              }}
-              className="press-tactile flex w-full items-center justify-center gap-2 rounded-2xl bg-[#09090B] px-5 py-4 text-sm font-semibold text-white"
-            >
-              <LogOut className="h-4 w-4" strokeWidth={1.5} />
-              Sign Out
-            </button>
-
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-1 text-xs text-zinc-600">
-              <Link to="/about" className="font-medium text-[#111111] hover:underline">
-                About &amp; Updates · Arif
-              </Link>
-              <span>·</span>
-              <Link to="/privacy" className="hover:text-[#111111] hover:underline">
-                Privacy
-              </Link>
-              <span>·</span>
-              <Link to="/terms" className="hover:text-[#111111] hover:underline">
-                Terms
-              </Link>
-            </div>
-
-            {!confirmDelete ? (
+              {/* Row 3: Quick Guide Replay */}
               <button
                 type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-2xl py-2.5 text-xs font-medium text-[#B91C1C] hover:bg-[#FEE2E2]/60"
+                onClick={handleReplayGuide}
+                className="flex w-full items-center gap-3.5 border-b border-white/[0.07] px-4 py-4 text-left transition-colors hover:bg-white/[0.03]"
               >
-                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
-                Delete Account
-              </button>
-            ) : (
-              <div className="transition-fade-scale rounded-2xl border border-[#EF4444]/35 bg-[#FEF2F2] p-4 text-xs text-[#991B1B]">
-                <p className="font-semibold">Permanently delete your account?</p>
-                <p className="mt-1 text-[#B91C1C]">
-                  This removes your profile, push tokens, and receipt links. This cannot be undone.
-                </p>
-                {deleteError && <p className="mt-2 font-medium text-[#991B1B]">{deleteError}</p>}
-                <div className="mt-3 flex gap-2">
-                  <button
-                    type="button"
-                    disabled={deleting}
-                    onClick={handleDeleteAccount}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#DC2626] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
-                  >
-                    {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                    Yes, delete
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmDelete(false);
-                      setDeleteError(null);
-                    }}
-                    className="rounded-full bg-white px-4 py-2 text-xs font-medium text-zinc-700 ring-1 ring-zinc-200"
-                  >
-                    Cancel
-                  </button>
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-white">
+                  <Sparkles className="h-5 w-5 text-[#6EE7B7]" strokeWidth={1.75} />
                 </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-white">Quick Guide</p>
+                  <p className="text-xs text-[#8D9F97]">Replay first-time walkthrough tips</p>
+                </div>
+                <span className="rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 text-[11px] font-medium text-zinc-200">
+                  Replay
+                </span>
+              </button>
+
+              {/* Row 4: Share / Invite */}
+              <button
+                type="button"
+                onClick={() => void handleCopyShare()}
+                className="flex w-full items-center gap-3.5 border-b border-white/[0.07] px-4 py-4 text-left transition-colors hover:bg-white/[0.03]"
+              >
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-white">
+                  <Globe className="h-5 w-5" strokeWidth={1.65} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-white">Share Billio</p>
+                  <p className="text-xs text-[#8D9F97]">
+                    {copied ? 'Install link copied!' : 'Copy APK & iPhone install link'}
+                  </p>
+                </div>
+                <Share2 className="h-4 w-4 shrink-0 text-zinc-400" strokeWidth={1.75} />
+              </button>
+
+              {/* Row 5: Privacy & Security (collapsible) */}
+              <div className="border-b border-white/[0.07]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerFeedback('tap');
+                    setOpenSection((s) => (s === 'privacy' ? null : 'privacy'));
+                  }}
+                  className="flex w-full items-center gap-3.5 px-4 py-4 text-left transition-colors hover:bg-white/[0.03]"
+                >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-white">
+                    <Lock className="h-5 w-5" strokeWidth={1.65} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-white">Privacy &amp; Security</p>
+                    <p className="text-xs text-[#8D9F97]">Your data, policy &amp; account</p>
+                  </div>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${
+                      openSection === 'privacy' ? 'rotate-180' : ''
+                    }`}
+                    strokeWidth={1.75}
+                  />
+                </button>
+
+                {openSection === 'privacy' && (
+                  <div className="space-y-3 border-t border-white/[0.06] bg-black/25 px-4 py-4">
+                    <div className="flex gap-2">
+                      <Link
+                        to="/privacy"
+                        className="flex-1 rounded-xl bg-white/[0.06] px-3 py-2.5 text-center text-xs font-medium text-zinc-200 hover:bg-white/[0.1]"
+                      >
+                        Privacy Policy
+                      </Link>
+                      <Link
+                        to="/terms"
+                        className="flex-1 rounded-xl bg-white/[0.06] px-3 py-2.5 text-center text-xs font-medium text-zinc-200 hover:bg-white/[0.1]"
+                      >
+                        Terms of Service
+                      </Link>
+                    </div>
+
+                    {!confirmDelete ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDelete(true)}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#EF4444]/15 px-3 py-2.5 text-xs font-semibold text-[#FCA5A5]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        Delete Account
+                      </button>
+                    ) : (
+                      <div className="space-y-2 rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 p-3">
+                        <p className="text-xs text-[#FECACA]">
+                          Permanently delete your Billio account and profile data?
+                        </p>
+                        {deleteError && <p className="text-[11px] text-[#FCA5A5]">{deleteError}</p>}
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={deleting}
+                            onClick={() => void handleDeleteAccount()}
+                            className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[#DC2626] px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                          >
+                            {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                            {deleting ? 'Deleting...' : 'Confirm Delete'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(false)}
+                            className="rounded-full bg-white/10 px-4 py-2 text-xs font-medium text-white"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-            )}
+
+              {/* Row 6: Help & Support / About */}
+              <Link
+                to="/about"
+                className="flex w-full items-center gap-3.5 px-4 py-4 text-left transition-colors hover:bg-white/[0.03]"
+              >
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.06] text-white">
+                  <HelpCircle className="h-5 w-5" strokeWidth={1.65} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-white">Help &amp; Developer</p>
+                  <p className="text-xs text-[#8D9F97]">About Billio &amp; Arif</p>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" strokeWidth={1.75} />
+              </Link>
+            </div>
+          </section>
+
+          {/* Bottom Emerald Tribute Banner (matches reference layout) */}
+          <Link
+            to="/about"
+            className="emerald-tribute-card press-tactile flex w-full items-center gap-3.5 rounded-3xl px-5 py-4 text-left"
+          >
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#22C55E]/15 text-[#6EE7B7]">
+              <Heart className="h-5 w-5" strokeWidth={1.75} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-white">Made with care for Billio</p>
+              <p className="text-xs text-[#A3B9AF]">Smarter Dispatch. Better Control.</p>
+            </div>
+          </Link>
+
+          {/* Sign Out + Version */}
+          <div className="space-y-2 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                triggerFeedback('tap');
+                void signOut();
+              }}
+              className="press-tactile flex w-full items-center justify-center gap-2 rounded-full border border-white/12 bg-white/[0.05] px-5 py-3 text-xs font-semibold text-zinc-200 hover:bg-white/[0.1]"
+            >
+              <LogOut className="h-4 w-4" strokeWidth={1.75} />
+              Sign Out
+            </button>
+            <p className="tabular-mono text-center text-[10px] text-[#7F9189]">
+              Billio v{APP_VERSION} · Built by Arif
+            </p>
           </div>
         </div>
-      </main>
-
-      <div className={isAdmin ? 'lg:hidden' : ''}>
-        <FloatingDock mode={dockMode} />
       </div>
+
+      <FloatingDock mode={dockMode} className={isAdmin ? 'lg:hidden' : ''} />
     </div>
   );
 
-  return isAdmin ? <AdminDesktopShell>{content}</AdminDesktopShell> : content;
+  if (isAdmin) {
+    return <AdminDesktopShell>{content}</AdminDesktopShell>;
+  }
+  return content;
 }

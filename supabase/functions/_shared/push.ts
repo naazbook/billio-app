@@ -135,27 +135,19 @@ export async function sendPushToDevices(
             body: JSON.stringify({
               message: {
                 token: device.push_token as string,
-                notification: {
+                // Data-only payload so BillioMessagingService renders native action buttons
+                // ("Open Receipt" / "Confirm Received") even when app is closed.
+                data: {
                   title: payload.title,
                   body: payload.body,
-                },
-                data: {
                   url: cleanPath,
                   deep_link: deepLink,
                   tag: payload.tag ?? 'billio-notification',
+                  channel_id: channelId,
+                  sound: soundName,
                 },
                 android: {
                   priority,
-                  notification: {
-                    channel_id: channelId,
-                    sound: soundName,
-                    color: '#22C55E',
-                    tag: payload.tag ?? 'billio-notification',
-                    default_vibrate_timings: true,
-                    ...(typeof payload.badgeCount === 'number'
-                      ? { notification_count: payload.badgeCount }
-                      : {}),
-                  },
                 },
               },
             }),

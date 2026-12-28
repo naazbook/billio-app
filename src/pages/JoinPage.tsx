@@ -117,7 +117,7 @@ export function JoinPage() {
           <div className="mx-auto mb-5 h-1 w-10 rounded-full bg-zinc-200" />
           <h2 className="text-lg font-semibold tracking-[-0.02em]">Install on iPhone</h2>
           <p className="mt-1 text-sm text-zinc-500">
-            Add Billio to your Home Screen to receive instant push notifications for new receipts.
+            Add Billio to your Home Screen first, then sign in once inside the app (iPhone keeps Chrome and Home Screen logins separate).
           </p>
           <div className="mt-5 space-y-2.5">
             <div className="flex items-center gap-3 rounded-2xl bg-[#F4F4F5] p-3.5">
@@ -125,8 +125,8 @@ export function JoinPage() {
                 <Share className="h-4 w-4" strokeWidth={1.5} />
               </div>
               <div className="text-sm">
-                <span className="font-medium">1. Tap Share</span>
-                <p className="text-xs text-zinc-500">At the bottom of Safari</p>
+                <span className="font-medium">1. Tap Share in Safari / Chrome</span>
+                <p className="text-xs text-zinc-500">No need to log in yet</p>
               </div>
             </div>
             <div className="flex items-center gap-3 rounded-2xl bg-[#F4F4F5] p-3.5">
@@ -135,7 +135,7 @@ export function JoinPage() {
               </div>
               <div className="text-sm">
                 <span className="font-medium">2. Add to Home Screen</span>
-                <p className="text-xs text-zinc-500">Then open Billio from your Home Screen</p>
+                <p className="text-xs text-zinc-500">Open Billio from your Home Screen &amp; sign in once</p>
               </div>
             </div>
           </div>

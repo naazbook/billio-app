@@ -15,25 +15,36 @@ import {
   Check,
   AlertTriangle,
 } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AdminDesktopShell } from '@/components/AdminDesktopShell';
+import { CoachTip, useCoachTour, type CoachStep } from '@/components/CoachTip';
 import { useAuth } from '@/context/AuthContext';
 import { useSwipeDownDismiss } from '@/hooks/useGestures';
 import { saveImageToGallery, shareReceiptImage } from '@/hooks/useMedia';
+import { triggerFeedback } from '@/lib/feedback';
 import { cacheReceiptImage, getCachedReceiptImageUrl } from '@/lib/offlineCache';
 import { createReceiptSignedUrl, isSupabaseConfigured, supabase } from '@/lib/supabase';
-import { formatRelativeTime, triggerHaptic } from '@/lib/platform';
+import { formatRelativeTime } from '@/lib/platform';
 import {
   buildWhatsAppNudgeUrl,
   formatInr,
   parseNumericAmount,
+  type BuyerReceiptStatus,
   type Profile,
   type Receipt,
   type ReceiptRecipientDetail,
 } from '@/types/billio';
 
+const ISSUE_PRESETS = [
+  'Short quantity',
+  'Wrong amount',
+  'Damaged parcel',
+  'Not received yet',
+] as const;
+
 export function ReceiptFocusPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, profile } = useAuth();
   const isAdmin = profile?.role === 'admin';
@@ -51,6 +62,26 @@ export function ReceiptFocusPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [downloadStatus, setDownloadStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Buyer confirmation state
+  const [buyerStatus, setBuyerStatus] = useState<BuyerReceiptStatus>('sent');
+  const [confirmedAt, setConfirmedAt] = useState<string | null>(null);
+  const [buyerNote, setBuyerNote] = useState('');
+  const [showIssueBox, setShowIssueBox] = useState(false);
+  const [savingBuyerStatus, setSavingBuyerStatus] = useState(false);
+  const [autoConfirmRan, setAutoConfirmRan] = useState(false);
+
+  const receiptTourSteps: CoachStep[] =
+    !isAdmin && !loading && receipt
+      ? [
+          {
+            id: 'confirm',
+            title: 'Confirm in one tap',
+            body: 'Tap Confirm Received after checking your parcel, or Issue to alert the distributor.',
+          },
+        ]
+      : [];
+  const receiptTour = useCoachTour('receipt', receiptTourSteps);
 
   // Edit modal state (Admin only)
   const [editing, setEditing] = useState(false);
@@ -95,7 +126,7 @@ export function ReceiptFocusPage() {
       if (cached) setSignedUrl(cached);
     }
 
-    // Automatically mark read_at = now() for buyers
+    // Automatically mark read_at = now() and load buyer's confirmation status
     if (user?.id && profile?.role === 'buyer') {
       await supabase
         .from('receipt_recipients')
@@ -103,22 +134,54 @@ export function ReceiptFocusPage() {
         .eq('receipt_id', rec.id)
         .eq('user_id', user.id)
         .is('read_at', null);
+
+      const { data: ownRow } = await supabase
+        .from('receipt_recipients')
+        .select('buyer_status, confirmed_at, buyer_note')
+        .eq('receipt_id', rec.id)
+        .eq('user_id', user.id)
+        .maybeSingle();
+
+      if (ownRow) {
+        setBuyerStatus(((ownRow as { buyer_status?: BuyerReceiptStatus }).buyer_status) || 'sent');
+        setConfirmedAt((ownRow as { confirmed_at?: string | null }).confirmed_at ?? null);
+        setBuyerNote((ownRow as { buyer_note?: string | null }).buyer_note ?? '');
+      }
     }
 
-    // Admin-only read-status breakdown (gated so buyers never trigger denied queries)
+    // Admin-only read-status & confirmation breakdown (gated so buyers never trigger denied queries)
     if (profile?.role === 'admin') {
-      const [{ data: recRows }, { data: buyerRows }] = await Promise.all([
-        supabase
+      let recRows: Array<{
+        id: string;
+        receipt_id: string;
+        user_id: string;
+        read_at: string | null;
+        buyer_status?: BuyerReceiptStatus;
+        confirmed_at?: string | null;
+        buyer_note?: string | null;
+      }> | null = null;
+
+      const { data: fullRows, error: fullErr } = await supabase
+        .from('receipt_recipients')
+        .select('id, receipt_id, user_id, read_at, buyer_status, confirmed_at, buyer_note')
+        .eq('receipt_id', rec.id);
+
+      if (fullErr) {
+        const { data: legacyRows } = await supabase
           .from('receipt_recipients')
           .select('id, receipt_id, user_id, read_at')
-          .eq('receipt_id', rec.id),
-        supabase
-          .from('profiles')
-          .select('*')
-          .eq('role', 'buyer')
-          .eq('status', 'approved')
-          .order('shop_name', { ascending: true }),
-      ]);
+          .eq('receipt_id', rec.id);
+        recRows = legacyRows;
+      } else {
+        recRows = fullRows;
+      }
+
+      const { data: buyerRows } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('role', 'buyer')
+        .eq('status', 'approved')
+        .order('shop_name', { ascending: true });
 
       const buyers = (buyerRows ?? []) as Profile[];
       setAllBuyers(buyers);
@@ -127,14 +190,21 @@ export function ReceiptFocusPage() {
         const b = byId.get(row.user_id);
         return {
           ...row,
+          buyer_status: row.buyer_status || 'sent',
+          confirmed_at: row.confirmed_at ?? null,
+          buyer_note: row.buyer_note ?? null,
           shop_name: b?.shop_name ?? null,
           full_name: b?.full_name ?? 'Buyer',
           phone: b?.phone ?? null,
           zone: b?.zone ?? null,
         };
       });
-      // Show unread recipients first so Admin spots who to nudge immediately
-      detailed.sort((a, b) => Number(Boolean(a.read_at)) - Number(Boolean(b.read_at)));
+      // Show issues & unconfirmed first so Admin spots action items immediately
+      detailed.sort((a, b) => {
+        const score = (x: ReceiptRecipientDetail) =>
+          x.buyer_status === 'issue' ? 0 : x.buyer_status === 'confirmed' ? 2 : 1;
+        return score(a) - score(b);
+      });
       setRecipients(detailed);
     }
 
@@ -292,7 +362,65 @@ export function ReceiptFocusPage() {
     }
   };
 
+  const handleBuyerStatusUpdate = useCallback(
+    async (nextStatus: BuyerReceiptStatus, noteText?: string) => {
+      if (!receipt || !user?.id || profile?.role !== 'buyer') return;
+      setSavingBuyerStatus(true);
+      setError(null);
+      try {
+        const payload = {
+          buyer_status: nextStatus,
+          confirmed_at: nextStatus === 'confirmed' ? new Date().toISOString() : null,
+          buyer_note: nextStatus === 'issue' ? (noteText ?? buyerNote).trim() || null : null,
+          read_at: new Date().toISOString(),
+        };
+        const { error: updErr } = await supabase
+          .from('receipt_recipients')
+          .update(payload)
+          .eq('receipt_id', receipt.id)
+          .eq('user_id', user.id);
+
+        if (updErr) throw updErr;
+
+        setBuyerStatus(nextStatus);
+        setConfirmedAt(payload.confirmed_at);
+        setShowIssueBox(false);
+        triggerFeedback(nextStatus === 'confirmed' ? 'success' : 'warning');
+        setDownloadStatus(
+          nextStatus === 'confirmed'
+            ? 'Receipt confirmed — admin updated!'
+            : 'Issue reported to admin'
+        );
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Could not update confirmation status. Run migration 0006 in Supabase first.'
+        );
+      } finally {
+        setSavingBuyerStatus(false);
+      }
+    },
+    [receipt, user?.id, profile?.role, buyerNote]
+  );
+
+  // Auto-confirm if launched from notification action button (?action=confirm)
+  useEffect(() => {
+    if (
+      !autoConfirmRan &&
+      !loading &&
+      receipt &&
+      profile?.role === 'buyer' &&
+      searchParams.get('action') === 'confirm' &&
+      buyerStatus !== 'confirmed'
+    ) {
+      setAutoConfirmRan(true);
+      void handleBuyerStatusUpdate('confirmed');
+    }
+  }, [autoConfirmRan, loading, receipt, profile?.role, searchParams, buyerStatus, handleBuyerStatusUpdate]);
+
   const seenCount = recipients.filter((r) => Boolean(r.read_at)).length;
+  const confirmedCount = recipients.filter((r) => r.buyer_status === 'confirmed').length;
   const hasUnreadRecipients = seenCount < recipients.length;
   const removedSeenCount = recipients.filter(
     (r) => Boolean(r.read_at) && !editSelectedIds.has(r.user_id)
@@ -314,7 +442,7 @@ export function ReceiptFocusPage() {
           <button
             type="button"
             onClick={() => {
-              triggerHaptic(8);
+              triggerFeedback('tap');
               navigate(-1);
             }}
             aria-label="Go back"
@@ -340,7 +468,7 @@ export function ReceiptFocusPage() {
             <button
               type="button"
               onClick={() => {
-                triggerHaptic(8);
+                triggerFeedback('tap');
                 setZoomed((z) => !z);
               }}
               aria-label={zoomed ? 'Zoom out' : 'Zoom in'}
@@ -371,7 +499,7 @@ export function ReceiptFocusPage() {
           ) : signedUrl ? (
             <div
               onDoubleClick={() => {
-                triggerHaptic(8);
+                triggerFeedback('tap');
                 setZoomed((z) => !z);
               }}
               className="obsidian-ring pinch-zoom-surface relative overflow-auto rounded-3xl bg-[#141417] p-2 lg:flex lg:min-h-[520px] lg:items-center lg:justify-center"
@@ -422,12 +550,121 @@ export function ReceiptFocusPage() {
                 </p>
               )}
 
-              {/* Admin-only Read-Status Breakdown */}
+              {/* Buyer Confirmation / Report Issue Panel */}
+              {!isAdmin && (
+                <div className="mt-5 rounded-2xl border border-zinc-200 bg-[#FAFAFA] p-4">
+                  <CoachTip
+                    inline
+                    step={receiptTour.currentStep}
+                    stepNumber={receiptTour.stepNumber}
+                    totalSteps={receiptTour.totalSteps}
+                    isLast={receiptTour.isLast}
+                    onNext={receiptTour.next}
+                    onSkip={receiptTour.skip}
+                  />
+                  {buyerStatus === 'confirmed' ? (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#DCFCE7] text-[#15803D]">
+                          <CheckCircle2 className="h-5 w-5" strokeWidth={2} />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold text-[#15803D]">Receipt Confirmed</p>
+                          <p className="text-[11px] text-zinc-500">
+                            {confirmedAt ? `Confirmed ${formatRelativeTime(confirmedAt)}` : 'Admin has been notified'}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowIssueBox((v) => !v)}
+                        className="rounded-full bg-white px-3 py-1.5 text-[11px] font-medium text-zinc-700 ring-1 ring-zinc-200"
+                      >
+                        Issue?
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <p className="text-xs font-semibold text-[#111111]">
+                        {buyerStatus === 'issue'
+                          ? 'Issue reported to distributor'
+                          : 'Confirm this receipt for your distributor'}
+                      </p>
+                      {buyerStatus === 'issue' && buyerNote && (
+                        <p className="mt-1 rounded-xl bg-[#FEE2E2] px-3 py-2 text-xs text-[#991B1B]">
+                          {buyerNote}
+                        </p>
+                      )}
+                      <div className="mt-3 flex gap-2">
+                        <button
+                          type="button"
+                          disabled={savingBuyerStatus}
+                          onClick={() => void handleBuyerStatusUpdate('confirmed')}
+                          className="press-tactile flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[#22C55E] px-4 py-3 text-xs font-semibold text-[#09090B] disabled:opacity-60"
+                        >
+                          {savingBuyerStatus ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Check className="h-4 w-4" strokeWidth={2.2} />
+                          )}
+                          Confirm Received
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowIssueBox((v) => !v)}
+                          className="press-tactile inline-flex items-center justify-center gap-1.5 rounded-full bg-[#FEE2E2] px-4 py-3 text-xs font-semibold text-[#B91C1C]"
+                        >
+                          <AlertTriangle className="h-3.5 w-3.5" strokeWidth={2} />
+                          Issue
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {showIssueBox && (
+                    <div className="mt-3 space-y-2.5 border-t border-zinc-200 pt-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        {ISSUE_PRESETS.map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setBuyerNote(preset)}
+                            className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                              buyerNote === preset
+                                ? 'bg-[#DC2626] text-white'
+                                : 'bg-white text-zinc-700 ring-1 ring-zinc-200'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="text"
+                        value={buyerNote}
+                        onChange={(e) => setBuyerNote(e.target.value)}
+                        placeholder="Short note (e.g. 2 books short)..."
+                        className="w-full rounded-xl bg-white px-3 py-2 text-xs text-[#111111] ring-1 ring-zinc-200 outline-none focus:ring-[#DC2626]/40"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingBuyerStatus || !buyerNote.trim()}
+                        onClick={() => void handleBuyerStatusUpdate('issue', buyerNote)}
+                        className="w-full rounded-full bg-[#DC2626] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        {savingBuyerStatus ? 'Sending...' : 'Submit Issue to Admin'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Admin-only Read & Confirmation Status Breakdown */}
               {isAdmin && recipients.length > 0 && (
                 <div className="mt-5">
                   <div className="mb-2.5 flex items-center justify-between">
                     <h2 className="text-sm font-semibold text-[#111111]">
-                      Recipients ({seenCount}/{recipients.length} Seen)
+                      Recipients ({confirmedCount}/{recipients.length} Confirmed · {seenCount} Seen)
                     </h2>
                     {hasUnreadRecipients && (
                       <span className="tabular-mono text-[10px] text-zinc-500">Nudge uses +91</span>
@@ -436,6 +673,7 @@ export function ReceiptFocusPage() {
                   <div className="max-h-56 space-y-2 overflow-y-auto pr-0.5">
                     {recipients.map((rec) => {
                       const waUrl = buildWhatsAppNudgeUrl(rec.phone, receipt.order_no, receipt.amount);
+                      const st = rec.buyer_status ?? 'sent';
                       return (
                         <div
                           key={rec.id}
@@ -447,14 +685,34 @@ export function ReceiptFocusPage() {
                             </p>
                             <p
                               className={`text-[11px] ${
-                                rec.read_at ? 'text-[#15803D]' : 'text-[#B45309]'
+                                st === 'issue'
+                                  ? 'text-[#B91C1C]'
+                                  : st === 'confirmed' || rec.read_at
+                                    ? 'text-[#15803D]'
+                                    : 'text-[#B45309]'
                               }`}
                             >
                               {rec.zone || 'Direct'} ·{' '}
-                              {rec.read_at ? `Seen ${formatRelativeTime(rec.read_at)}` : 'Not seen'}
+                              {st === 'confirmed'
+                                ? `Confirmed ${rec.confirmed_at ? formatRelativeTime(rec.confirmed_at) : ''}`
+                                : st === 'issue'
+                                  ? rec.buyer_note || 'Issue reported'
+                                  : rec.read_at
+                                    ? `Seen ${formatRelativeTime(rec.read_at)}`
+                                    : 'Not seen'}
                             </p>
                           </div>
-                          {rec.read_at ? (
+                          {st === 'confirmed' ? (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#DCFCE7] px-2.5 py-1 text-[10px] font-semibold text-[#15803D]">
+                              <CheckCircle2 className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+                              Confirmed
+                            </span>
+                          ) : st === 'issue' ? (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FEE2E2] px-2.5 py-1 text-[10px] font-semibold text-[#B91C1C]">
+                              <AlertTriangle className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+                              Issue
+                            </span>
+                          ) : rec.read_at ? (
                             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#DCFCE7] px-2.5 py-1 text-[10px] font-semibold text-[#15803D]">
                               <CheckCheck className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
                               Seen

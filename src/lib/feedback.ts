@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
+
 export type AlertToneChoice = 'chime' | 'ping' | 'vibrate';
 
 export interface FeedbackPrefs {
@@ -15,6 +18,17 @@ const DEFAULT_PREFS: FeedbackPrefs = {
   uiSoundsEnabled: true,
   quietHoursEnabled: true,
 };
+
+/** True when the current device can actually vibrate / trigger native haptics. */
+export function isHapticsSupported(): boolean {
+  if (Capacitor.isNativePlatform()) return true;
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent.toLowerCase();
+  const isAndroidMobile = /android/.test(ua);
+  // Only Android mobile browsers and native Capacitor builds truly support haptics;
+  // iOS Safari blocks Vibration API and desktop browsers have no vibration motor.
+  return isAndroidMobile && typeof navigator.vibrate === 'function';
+}
 
 export function loadFeedbackPrefs(): FeedbackPrefs {
   try {
@@ -52,8 +66,36 @@ function vibrate(pattern: number | number[]): void {
   }
 }
 
+function nativeHaptic(kind: 'tap' | 'swipe' | 'success' | 'warning'): void {
+  const prefs = loadFeedbackPrefs();
+  if (!prefs.hapticsEnabled) return;
+  if (Capacitor.isNativePlatform()) {
+    try {
+      if (kind === 'tap') {
+        void Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+      } else if (kind === 'swipe') {
+        void Haptics.selectionStart().catch(() => {});
+        void Haptics.selectionChanged().catch(() => {});
+        void Haptics.selectionEnd().catch(() => {});
+      } else if (kind === 'success') {
+        void Haptics.notification({ type: NotificationType.Success }).catch(() => {});
+      } else {
+        void Haptics.notification({ type: NotificationType.Warning }).catch(() => {});
+      }
+    } catch {
+      // non-fatal
+    }
+    return;
+  }
+  if (!isHapticsSupported()) return;
+  if (kind === 'tap') vibrate(10);
+  else if (kind === 'swipe') vibrate(12);
+  else if (kind === 'warning') vibrate([14, 40, 16]);
+  else vibrate([14, 30, 18]);
+}
+
 export function playTonePreview(choice: AlertToneChoice): void {
-  vibrate(choice === 'vibrate' ? [14, 45, 14] : 12);
+  nativeHaptic(choice === 'vibrate' ? 'warning' : 'tap');
   if (choice === 'vibrate') return;
   try {
     const src = choice === 'ping' ? '/sounds/billio_admin.mp3' : '/sounds/billio_receipt.wav';
@@ -65,25 +107,13 @@ export function playTonePreview(choice: AlertToneChoice): void {
   }
 }
 
-/** Synced haptic + optional subtle UI audio feedback for core Billio moments. */
+/** Synced native/web haptic + optional subtle UI audio feedback for core Billio moments. */
 export function triggerFeedback(kind: 'tap' | 'swipe' | 'success' | 'warning'): void {
   const prefs = loadFeedbackPrefs();
+  nativeHaptic(kind);
 
-  if (kind === 'tap') {
-    vibrate(8);
-    return;
-  }
-  if (kind === 'swipe') {
-    vibrate(10);
-    return;
-  }
-  if (kind === 'warning') {
-    vibrate([12, 40, 14]);
-    return;
-  }
+  if (kind !== 'success') return;
 
-  // kind === 'success'
-  vibrate([12, 30, 16]);
   if (prefs.uiSoundsEnabled && prefs.tone !== 'vibrate') {
     try {
       const src = prefs.tone === 'ping' ? '/sounds/billio_admin.mp3' : '/sounds/billio_receipt.wav';

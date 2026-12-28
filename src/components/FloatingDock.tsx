@@ -5,9 +5,10 @@ import { triggerFeedback } from '@/lib/feedback';
 interface FloatingDockProps {
   mode: 'admin' | 'buyer';
   pendingCount?: number;
+  className?: string;
 }
 
-export function FloatingDock({ mode, pendingCount = 0 }: FloatingDockProps) {
+export function FloatingDock({ mode, pendingCount = 0, className = '' }: FloatingDockProps) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
@@ -24,7 +25,7 @@ export function FloatingDock({ mode, pendingCount = 0 }: FloatingDockProps) {
         ];
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex items-center justify-center gap-3 px-4 safe-bottom">
+    <div className={`pointer-events-none fixed inset-x-0 bottom-4 z-40 flex items-center justify-center gap-3 px-4 safe-bottom ${className}`}>
       <nav
         aria-label="Primary navigation"
         className="pointer-events-auto flex items-center gap-1 rounded-full bg-[#09090B] p-1.5 shadow-[0_14px_40px_rgba(0,0,0,0.42)] ring-1 ring-white/15"
@@ -41,6 +42,7 @@ export function FloatingDock({ mode, pendingCount = 0 }: FloatingDockProps) {
                 navigate(item.to);
               }}
               aria-label={showDot ? `${item.label}, ${item.badge} pending` : item.label}
+              data-nav-active={item.active ? 'true' : undefined}
               className={`press-tactile relative flex min-h-[40px] items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
                 item.active
                   ? 'bg-white text-[#09090B] shadow-sm'

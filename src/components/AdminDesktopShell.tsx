@@ -84,6 +84,7 @@ export function AdminDesktopShell({ children, pendingCount = 0 }: AdminDesktopSh
                     navigate(item.to);
                   }}
                   aria-current={item.active ? 'page' : undefined}
+                  data-nav-active={item.active ? 'true' : undefined}
                   className={`press-tactile flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-medium transition-colors ${
                     item.active
                       ? 'bg-white text-[#09090B] shadow-sm'

@@ -4,16 +4,26 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:paddingLeft="16dp"
-    android:paddingRight="12dp"
+    android:paddingLeft="14dp"
     android:paddingTop="10dp"
-    android:paddingBottom="10dp"
-    android:gravity="center_vertical">
+    android:paddingRight="12dp"
+    android:paddingBottom="10dp">
+
+    <ImageView
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:background="@drawable/widget_cta_mint"
+        android:padding="5dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_stat_billio"
+        android:contentDescription="Billio" />
 
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
         android:layout_weight="1"
         android:orientation="vertical">
 
@@ -21,32 +31,32 @@
             android:id="@+id/widget_strip_label"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="BILLIO"
-            android:textColor="#4ADE80"
+            android:letterSpacing="0.1"
+            android:text="BILLIO RECEIPTS"
+            android:textColor="#6EE7B7"
             android:textSize="9sp"
-            android:textStyle="bold"
-            android:letterSpacing="0.12" />
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_strip_value"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="0 Sent · ₹0"
             android:textColor="#FFFFFF"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/widget_strip_sub"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="All caught up"
             android:textColor="#A1A1AA"
-            android:textSize="10sp"
-            android:maxLines="1"
-            android:ellipsize="end" />
+            android:textSize="10sp" />
     </LinearLayout>
 
     <TextView
@@ -55,12 +65,12 @@
         android:layout_height="wrap_content"
         android:background="@drawable/widget_cta_mint"
         android:paddingLeft="14dp"
+        android:paddingTop="8dp"
         android:paddingRight="14dp"
-        android:paddingTop="9dp"
-        android:paddingBottom="9dp"
-        android:text="+ Scan"
+        android:paddingBottom="8dp"
+        android:text="Open →"
         android:textColor="#09090B"
-        android:textSize="12sp"
+        android:textSize="11sp"
         android:textStyle="bold" />
 
 </LinearLayout>

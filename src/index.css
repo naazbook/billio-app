@@ -252,3 +252,151 @@
     animation: none;
   }
 }
+
+/* ========== Native View Transitions Circular Theme Reveal ========== */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* ========== Crafted Emerald-Obsidian Dark Theme Tokens ========== */
+html.dark,
+html.dark body,
+html.dark #root {
+  background-color: #090c0b;
+  color: #f4f7f5;
+}
+
+html.dark .bg-white,
+html.dark .lg\:bg-white {
+  background-color: #0f1613 !important;
+}
+
+html.dark .bg-\[\#F4F4F5\],
+html.dark .lg\:bg-\[\#F4F4F5\] {
+  background-color: #090c0b !important;
+}
+
+html.dark .bg-\[\#FAFAFA\] {
+  background-color: #121916 !important;
+}
+
+html.dark .bg-white\/95 {
+  background-color: rgba(15, 22, 19, 0.95) !important;
+}
+
+/* Active nav pills & active filter chips always pop crisply in Dark Mode */
+html.dark [data-nav-active="true"] {
+  background-color: #d1fadf !important;
+  color: #09090b !important;
+}
+
+html.dark button.rounded-full.bg-\[\#09090B\].text-white {
+  background-color: #d1fadf !important;
+  color: #09090b !important;
+}
+
+html.dark .bg-zinc-200 {
+  background-color: #1b2521 !important;
+}
+
+html.dark .text-zinc-900,
+html.dark .text-\[\#111111\] {
+  color: #f4f7f5 !important;
+}
+
+html.dark .text-zinc-700 {
+  color: #c5d3cc !important;
+}
+
+html.dark .text-zinc-600 {
+  color: #9fb0a8 !important;
+}
+
+html.dark .text-zinc-500 {
+  color: #7f9189 !important;
+}
+
+html.dark .ring-zinc-200,
+html.dark .lg\:ring-zinc-200,
+html.dark .ring-zinc-300 {
+  --tw-ring-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+html.dark .border-zinc-200,
+html.dark .lg\:border-zinc-200 {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+html.dark .shimmer-light {
+  background: linear-gradient(90deg, #141c19 25%, #1c2722 50%, #141c19 75%);
+  background-size: 200% 100%;
+}
+
+html.dark input:not([type='checkbox']):not([type='radio']) {
+  color: #f4f7f5;
+}
+
+html.dark input::placeholder {
+  color: #7f9189;
+}
+
+html.dark .hover\:bg-zinc-50:hover,
+html.dark .hover\:bg-zinc-200\/80:hover {
+  background-color: #1b2521 !important;
+}
+
+html.dark .bg-\[\#ECFDF5\] {
+  background-color: rgba(34, 197, 94, 0.14) !important;
+}
+
+html.dark .text-\[\#065F46\],
+html.dark .text-\[\#15803D\] {
+  color: #6ee7b7 !important;
+}
+
+html.dark .bg-\[\#DCFCE7\] {
+  background-color: rgba(34, 197, 94, 0.18) !important;
+}
+
+html.dark .bg-\[\#FEF3C7\] {
+  background-color: rgba(245, 158, 11, 0.18) !important;
+}
+
+html.dark .text-\[\#92400E\],
+html.dark .text-\[\#B45309\] {
+  color: #fcd34d !important;
+}
+
+html.dark .bg-\[\#FEE2E2\],
+html.dark .bg-\[\#FEF2F2\] {
+  background-color: rgba(239, 68, 68, 0.16) !important;
+}
+
+html.dark .text-\[\#B91C1C\],
+html.dark .text-\[\#DC2626\],
+html.dark .text-\[\#991B1B\] {
+  color: #fca5a5 !important;
+}
+
+/* Emerald glow card for Settings highlight & tribute banners */
+.emerald-highlight-card {
+  background:
+    radial-gradient(120% 140% at 12% 50%, rgba(74, 222, 128, 0.22) 0%, rgba(16, 42, 32, 0.55) 42%, rgba(9, 14, 12, 0.92) 100%);
+  border: 1px solid rgba(110, 231, 183, 0.28);
+}
+
+.emerald-tribute-card {
+  background:
+    radial-gradient(110% 150% at 92% 70%, rgba(52, 211, 153, 0.26) 0%, rgba(13, 35, 27, 0.72) 48%, rgba(9, 14, 12, 0.94) 100%);
+  border: 1px solid rgba(110, 231, 183, 0.24);
+}
