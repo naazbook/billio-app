@@ -12,4 +12,5 @@ android/local.properties
 tsconfig.tsbuildinfo
 *.keystore
 *.jks
+android/app/google-services.json
 .DS_Store
